@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\KnowledgeItemController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\TelegramIntegrationController;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -20,6 +22,14 @@ Route::get('/', function () {
 Route::middleware(['auth', 'verified'])->group(function (): void {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
     Route::patch('/leads/{lead}/status', [DashboardController::class, 'updateStatus'])->name('leads.status.update');
+    Route::get('/knowledge-base', [KnowledgeItemController::class, 'index'])->name('knowledge-base.index');
+    Route::post('/knowledge-base', [KnowledgeItemController::class, 'store'])->name('knowledge-base.store');
+    Route::put('/knowledge-base/{knowledgeItem}', [KnowledgeItemController::class, 'update'])->name('knowledge-base.update');
+    Route::delete('/knowledge-base/{knowledgeItem}', [KnowledgeItemController::class, 'destroy'])->name('knowledge-base.destroy');
+    Route::get('/integrations/telegram', [TelegramIntegrationController::class, 'index'])->name('integrations.telegram.index');
+    Route::post('/integrations/telegram', [TelegramIntegrationController::class, 'store'])->name('integrations.telegram.store');
+    Route::post('/integrations/telegram/register-webhook', [TelegramIntegrationController::class, 'registerWebhook'])
+        ->middleware('throttle:6,1')->name('integrations.telegram.register-webhook');
 });
 
 Route::middleware('auth')->group(function () {

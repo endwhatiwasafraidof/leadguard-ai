@@ -1,6 +1,7 @@
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 export type LeadTemperature = 'hot' | 'warm' | 'cold' | 'spam';
 export type LeadStatus = 'new' | 'qualifying' | 'qualified' | 'handoff' | 'closed';
+export type KnowledgeCategory = 'pricing' | 'faq' | 'general';
 interface Timestamps {
     created_at: string;
     updated_at: string;
@@ -54,7 +55,7 @@ export interface KnowledgeItem extends Timestamps {
     id: number;
     workspace_id: number;
     title: string;
-    category: string;
+    category: KnowledgeCategory;
     content: string;
     is_active: boolean;
     sort_order: number;
@@ -67,6 +68,10 @@ export interface TelegramIntegration extends Timestamps {
     manager_chat_id: string | null;
     is_active: boolean;
     last_webhook_at: string | null;
+}
+export interface TelegramSettings extends Pick<TelegramIntegration, 'bot_username' | 'manager_chat_id' | 'is_active' | 'last_webhook_at'> {
+    has_token: boolean;
+    webhook_url: string;
 }
 export interface Paginated<T> {
     data: T[];

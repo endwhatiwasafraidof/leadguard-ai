@@ -9,7 +9,12 @@ export default function Authenticated({
     header,
     children,
 }: PropsWithChildren<{ header?: ReactNode }>) {
-    const user = usePage().props.auth.user;
+    const { auth: { user }, flash } = usePage().props;
+    const navigation = [
+        { name: 'dashboard', label: 'Дашборд' },
+        { name: 'knowledge-base.index', label: 'База знаний' },
+        { name: 'integrations.telegram.index', label: 'Telegram-бот' },
+    ];
 
     const [showingNavigationDropdown, setShowingNavigationDropdown] =
         useState(false);
@@ -27,12 +32,11 @@ export default function Authenticated({
                             </div>
 
                             <div className="hidden space-x-8 sm:-my-px sm:ms-10 sm:flex">
-                                <NavLink
-                                    href={route('dashboard')}
-                                    active={route().current('dashboard')}
-                                >
-                                    Dashboard
-                                </NavLink>
+                                {navigation.map((item) => (
+                                    <NavLink key={item.name} href={route(item.name)} active={route().current(item.name)}>
+                                        {item.label}
+                                    </NavLink>
+                                ))}
                             </div>
                         </div>
 
@@ -131,12 +135,11 @@ export default function Authenticated({
                     }
                 >
                     <div className="space-y-1 pb-3 pt-2">
-                        <ResponsiveNavLink
-                            href={route('dashboard')}
-                            active={route().current('dashboard')}
-                        >
-                            Dashboard
-                        </ResponsiveNavLink>
+                        {navigation.map((item) => (
+                            <ResponsiveNavLink key={item.name} href={route(item.name)} active={route().current(item.name)}>
+                                {item.label}
+                            </ResponsiveNavLink>
+                        ))}
                     </div>
 
                     <div className="border-t border-gray-200 pb-1 pt-4">
@@ -173,7 +176,15 @@ export default function Authenticated({
                 </header>
             )}
 
-            <main>{children}</main>
+            <main>
+                {(flash.success || flash.error) && (
+                    <div className="mx-auto max-w-7xl px-4 pt-5 sm:px-6 lg:px-8">
+                        {flash.success && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{flash.success}</p>}
+                        {flash.error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{flash.error}</p>}
+                    </div>
+                )}
+                {children}
+            </main>
         </div>
     );
 }

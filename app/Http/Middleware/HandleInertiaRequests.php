@@ -35,6 +35,10 @@ class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             ...app(GetWorkspaceContextAction::class)->execute($request->user()),
+            'flash' => [
+                'success' => fn (): ?string => $request->session()->get('success'),
+                'error' => fn (): ?string => $request->session()->get('error'),
+            ],
             'auth' => [
                 'user' => $request->user(),
             ],

@@ -13,6 +13,7 @@ export interface User {
 export type PageProps<
     T extends Record<string, unknown> = Record<string, unknown>,
 > = T & {
+    flash: { success: string | null; error: string | null };
     workspace: Pick<Workspace, 'id' | 'name' | 'slug' | 'plan'> | null;
     subscription: Pick<Subscription, 'plan' | 'status' | 'leads_limit' | 'leads_used' | 'ends_at'> | null;
     auth: {
