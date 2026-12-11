@@ -46,5 +46,12 @@ return [
     'telegram' => [
         'queue_connection' => env('TELEGRAM_QUEUE_CONNECTION', config('queue.default')),
     ],
+    'billing' => [
+        'driver' => env('BILLING_DRIVER', 'demo'),
+        'shop_id' => env('YOOKASSA_SHOP_ID'),
+        'secret_key' => env('YOOKASSA_SECRET_KEY'),
+        'webhook_secret' => env('BILLING_WEBHOOK_SECRET'),
+        'queue_connection' => env('BILLING_QUEUE_CONNECTION', 'redis'),
+    ],
 
 ];

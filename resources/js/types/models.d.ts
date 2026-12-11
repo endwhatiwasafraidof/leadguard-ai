@@ -2,6 +2,23 @@ export type JsonValue = string | number | boolean | null | JsonValue[] | { [key:
 export type LeadTemperature = 'hot' | 'warm' | 'cold' | 'spam';
 export type LeadStatus = 'new' | 'qualifying' | 'qualified' | 'handoff' | 'closed';
 export type KnowledgeCategory = 'pricing' | 'faq' | 'general';
+export type BillingPlan = 'free' | 'pro' | 'business';
+export interface Payment extends Timestamps {
+    id: number;
+    workspace_id: number;
+    subscription_id: number | null;
+    provider: 'demo' | 'yookassa';
+    external_payment_id: string | null;
+    idempotency_key: string;
+    amount: string;
+    currency: string;
+    status: string;
+    confirmation_url: string | null;
+    payload: Record<string, JsonValue> | null;
+    paid_at: string | null;
+}
+export type BillingPayment = Pick<Payment, 'id' | 'amount' | 'currency' | 'status' | 'paid_at' | 'created_at'> & { plan: BillingPlan | null };
+export interface Tariff { name: string; price: number; leads_limit: number }
 interface Timestamps {
     created_at: string;
     updated_at: string;

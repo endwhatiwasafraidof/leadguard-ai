@@ -11,6 +11,7 @@ export default function Authenticated({
 }: PropsWithChildren<{ header?: ReactNode }>) {
     const { auth: { user }, flash } = usePage().props;
     const navigation = [
+        { name: 'billing.index', label: 'Тарифы и оплата' },
         { name: 'dashboard', label: 'Дашборд' },
         { name: 'knowledge-base.index', label: 'База знаний' },
         { name: 'integrations.telegram.index', label: 'Telegram-бот' },
