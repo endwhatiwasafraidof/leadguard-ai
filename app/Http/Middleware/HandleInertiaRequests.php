@@ -1,7 +1,10 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Middleware;
 
+use App\Actions\Dashboard\GetWorkspaceContextAction;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -31,6 +34,7 @@ class HandleInertiaRequests extends Middleware
     {
         return [
             ...parent::share($request),
+            ...app(GetWorkspaceContextAction::class)->execute($request->user()),
             'auth' => [
                 'user' => $request->user(),
             ],

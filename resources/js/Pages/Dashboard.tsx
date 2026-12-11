@@ -1,26 +1,551 @@
-import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head } from '@inertiajs/react';
+import { useEffect, useState, type FormEvent } from "react";
+import { Head, router, usePage } from "@inertiajs/react";
+import { Flame, Gauge, Inbox, Search, Users } from "lucide-react";
+import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout";
+import { Badge } from "@/Components/ui/badge";
+import { Button } from "@/Components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/Components/ui/card";
+import { Input } from "@/Components/ui/input";
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/Components/ui/select";
+import {
+    Sheet,
+    SheetContent,
+    SheetDescription,
+    SheetHeader,
+    SheetTitle,
+} from "@/Components/ui/sheet";
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from "@/Components/ui/table";
+import type { PageProps } from "@/types";
+import type {
+    JsonValue,
+    Lead,
+    LeadStatus,
+    LeadTemperature,
+    Paginated,
+} from "@/types/models";
+
+type DashboardProps = PageProps<{
+    metrics: {
+        total_leads: number;
+        hot_leads: number;
+        average_score: number;
+        remaining_quota: number;
+    };
+    leads: Paginated<Lead>;
+    filters: { temperature: LeadTemperature | null; search: string };
+}>;
+const statuses: Record<LeadStatus, string> = {
+    new: "Новый",
+    qualifying: "Квалификация",
+    qualified: "Квалифицирован",
+    handoff: "Передан менеджеру",
+    closed: "Закрыт",
+};
+const temperatures: Record<LeadTemperature, string> = {
+    hot: "Hot",
+    warm: "Warm",
+    cold: "Cold",
+    spam: "Spam",
+};
+const temperatureStyles: Record<LeadTemperature, string> = {
+    hot: "border-orange-200 bg-orange-50 text-orange-700",
+    warm: "border-amber-200 bg-amber-50 text-amber-700",
+    cold: "border-sky-200 bg-sky-50 text-sky-700",
+    spam: "border-gray-200 bg-gray-100 text-gray-600",
+};
+function displayValue(value: JsonValue | undefined): string {
+    if (value === null || value === undefined || value === "") return "—";
+    return typeof value === "object" ? JSON.stringify(value) : String(value);
+}
 
 export default function Dashboard() {
-    return (
-        <AuthenticatedLayout
-            header={
-                <h2 className="text-xl font-semibold leading-tight text-gray-800">
-                    Dashboard
-                </h2>
-            }
-        >
-            <Head title="Dashboard" />
+    const { workspace, subscription, metrics, leads, filters } =
+        usePage<DashboardProps>().props;
+    const [search, setSearch] = useState(filters.search);
+    const [selectedId, setSelectedId] = useState<number | null>(null);
+    const [saving, setSaving] = useState(false);
+    const [statusError, setStatusError] = useState("");
+    const selected = leads.data.find((lead) => lead.id === selectedId);
+    useEffect(() => setSearch(filters.search), [filters.search]);
 
-            <div className="py-12">
-                <div className="mx-auto max-w-7xl sm:px-6 lg:px-8">
-                    <div className="overflow-hidden bg-white shadow-sm sm:rounded-lg">
-                        <div className="p-6 text-gray-900">
-                            You're logged in!
+    function applyFilters(temperature: LeadTemperature | null, term = search) {
+        router.get(
+            route("dashboard"),
+            { temperature: temperature ?? "", search: term },
+            { preserveState: true, preserveScroll: true },
+        );
+    }
+    function submitSearch(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        applyFilters(filters.temperature);
+    }
+    function updateStatus(lead: Lead, status: string | null) {
+        if (status === null || status === lead.status) return;
+        setSaving(true);
+        setStatusError("");
+        router.patch(
+            route("leads.status.update", lead.id),
+            { status },
+            {
+                preserveScroll: true,
+                onError: () =>
+                    setStatusError(
+                        "Не удалось изменить статус. Попробуйте ещё раз.",
+                    ),
+                onFinish: () => setSaving(false),
+            },
+        );
+    }
+    const kpis = [
+        {
+            label: "Всего лидов",
+            value: metrics.total_leads,
+            icon: Users,
+            style: "bg-white",
+        },
+        {
+            label: "Горячие лиды",
+            value: metrics.hot_leads,
+            icon: Flame,
+            style: "bg-orange-50",
+        },
+        {
+            label: "Средний скоринг",
+            value: metrics.average_score,
+            icon: Gauge,
+            style: "bg-white",
+        },
+        {
+            label: "Остаток квоты",
+            value: metrics.remaining_quota,
+            icon: Inbox,
+            style: "bg-emerald-50",
+        },
+    ];
+
+    return (
+        <AuthenticatedLayout>
+            <Head title="Входящие лиды" />
+            <div className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
+                <header className="flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                        <p className="text-sm font-medium text-gray-500">
+                            Рабочее пространство
+                        </p>
+                        <h1 className="mt-1 text-3xl font-semibold tracking-tight">
+                            {workspace?.name ?? "Дашборд"}
+                        </h1>
+                        <p className="mt-2 text-sm text-gray-500">
+                            Входящие обращения и результаты AI-квалификации
+                        </p>
+                    </div>
+                    <div className="rounded-xl border bg-white px-5 py-3">
+                        <p className="text-xs text-gray-500">
+                            Квота лидов ·{" "}
+                            {subscription?.plan ?? workspace?.plan ?? "—"}
+                        </p>
+                        <p className="mt-1 text-lg font-semibold tabular-nums">
+                            {subscription
+                                ? `${subscription.leads_used} / ${subscription.leads_limit}`
+                                : "Нет активной подписки"}
+                        </p>
+                        {subscription &&
+                            subscription.leads_used >=
+                                subscription.leads_limit && (
+                                <p className="text-xs text-orange-700">
+                                    Квота исчерпана
+                                </p>
+                            )}
+                    </div>
+                </header>
+                <section
+                    aria-label="Метрики компании"
+                    className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+                >
+                    {kpis.map(({ label, value, icon: Icon, style }) => (
+                        <Card
+                            key={label}
+                            className={`gap-4 border p-5 shadow-sm ${style}`}
+                        >
+                            <CardHeader className="flex flex-row items-center justify-between p-0">
+                                <CardTitle className="text-sm font-medium text-gray-600">
+                                    {label}
+                                </CardTitle>
+                                <Icon
+                                    className="h-5 w-5 text-gray-400"
+                                    aria-hidden="true"
+                                />
+                            </CardHeader>
+                            <CardContent className="p-0 text-3xl font-semibold tabular-nums">
+                                {value.toLocaleString("ru-RU")}
+                            </CardContent>
+                        </Card>
+                    ))}
+                </section>
+                <Card className="gap-0 border bg-white p-0 shadow-sm">
+                    <CardHeader className="space-y-4 border-b p-5">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <CardTitle className="text-lg font-semibold">
+                                Входящие лиды{" "}
+                                <span className="ml-2 text-sm font-normal text-gray-400">
+                                    {leads.total}
+                                </span>
+                            </CardTitle>
+                            <form
+                                onSubmit={submitSearch}
+                                className="flex w-full gap-2 sm:w-auto"
+                            >
+                                <Input
+                                    aria-label="Поиск по имени, username или телефону"
+                                    placeholder="Имя, username или телефон"
+                                    value={search}
+                                    onChange={(event) =>
+                                        setSearch(event.target.value)
+                                    }
+                                    className="h-9 w-full sm:w-72"
+                                    maxLength={255}
+                                />
+                                <Button
+                                    type="submit"
+                                    variant="outline"
+                                    className="h-9 px-3"
+                                    aria-label="Найти"
+                                >
+                                    <Search className="h-4 w-4" />
+                                </Button>
+                            </form>
+                        </div>
+                        <div
+                            className="flex flex-wrap gap-2"
+                            aria-label="Температура лида"
+                        >
+                            <Button
+                                variant={
+                                    filters.temperature === null
+                                        ? "default"
+                                        : "outline"
+                                }
+                                className="px-4"
+                                onClick={() => applyFilters(null)}
+                                aria-pressed={filters.temperature === null}
+                            >
+                                Все
+                            </Button>
+                            {(
+                                Object.keys(temperatures) as LeadTemperature[]
+                            ).map((temperature) => (
+                                <Button
+                                    key={temperature}
+                                    variant={
+                                        filters.temperature === temperature
+                                            ? "default"
+                                            : "outline"
+                                    }
+                                    className="px-4"
+                                    onClick={() => applyFilters(temperature)}
+                                    aria-pressed={
+                                        filters.temperature === temperature
+                                    }
+                                >
+                                    {temperatures[temperature]}
+                                </Button>
+                            ))}
+                            {(filters.search || filters.temperature) && (
+                                <Button
+                                    variant="ghost"
+                                    className="px-4"
+                                    onClick={() => {
+                                        setSearch("");
+                                        applyFilters(null, "");
+                                    }}
+                                >
+                                    Сбросить
+                                </Button>
+                            )}
+                        </div>
+                    </CardHeader>
+                    {statusError && (
+                        <p
+                            role="alert"
+                            className="px-5 py-3 text-sm text-red-700"
+                        >
+                            {statusError}
+                        </p>
+                    )}
+                    <Table>
+                        <TableHeader>
+                            <TableRow>
+                                <TableHead className="pl-5">Клиент</TableHead>
+                                <TableHead>Телефон / бюджет</TableHead>
+                                <TableHead>Температура</TableHead>
+                                <TableHead>Скоринг</TableHead>
+                                <TableHead>AI-резюме</TableHead>
+                                <TableHead>Статус</TableHead>
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                            {leads.data.map((lead) => (
+                                <TableRow
+                                    key={lead.id}
+                                    className="cursor-pointer hover:bg-gray-50"
+                                    onClick={() => setSelectedId(lead.id)}
+                                >
+                                    <TableCell className="pl-5">
+                                        <button
+                                            type="button"
+                                            className="text-left font-medium underline-offset-4 hover:underline focus-visible:underline"
+                                            onClick={() =>
+                                                setSelectedId(lead.id)
+                                            }
+                                        >
+                                            {lead.client_name ?? "Без имени"}
+                                        </button>
+                                        <p className="mt-1 text-xs text-gray-500">
+                                            {lead.telegram_username
+                                                ? `@${lead.telegram_username.replace(/^@/, "")}`
+                                                : "Без username"}
+                                        </p>
+                                    </TableCell>
+                                    <TableCell>
+                                        <p>
+                                            {displayValue(
+                                                lead.extracted_data?.phone ??
+                                                    lead.phone,
+                                            )}
+                                        </p>
+                                        <p className="mt-1 text-xs text-gray-500">
+                                            Бюджет:{" "}
+                                            {displayValue(
+                                                lead.extracted_data?.budget,
+                                            )}
+                                        </p>
+                                    </TableCell>
+                                    <TableCell>
+                                        <Badge
+                                            variant="outline"
+                                            className={
+                                                temperatureStyles[
+                                                    lead.temperature
+                                                ]
+                                            }
+                                        >
+                                            {temperatures[lead.temperature]}
+                                        </Badge>
+                                    </TableCell>
+                                    <TableCell className="font-semibold tabular-nums">
+                                        {lead.score}
+                                        <span className="text-xs font-normal text-gray-400">
+                                            {" "}
+                                            / 100
+                                        </span>
+                                    </TableCell>
+                                    <TableCell className="min-w-48 max-w-xs whitespace-normal">
+                                        <p className="line-clamp-2 text-sm text-gray-600">
+                                            {lead.ai_summary ??
+                                                "AI ещё не подготовил резюме"}
+                                        </p>
+                                    </TableCell>
+                                    <TableCell
+                                        onClick={(event) =>
+                                            event.stopPropagation()
+                                        }
+                                    >
+                                        <Select
+                                            value={lead.status}
+                                            onValueChange={(value) =>
+                                                updateStatus(lead, value)
+                                            }
+                                            disabled={saving}
+                                        >
+                                            <SelectTrigger
+                                                className="w-48 bg-white"
+                                                aria-label={`Статус лида ${lead.client_name ?? lead.id}`}
+                                            >
+                                                <SelectValue>
+                                                    {statuses[lead.status]}
+                                                </SelectValue>
+                                            </SelectTrigger>
+                                            <SelectContent className="bg-white">
+                                                {Object.entries(statuses).map(
+                                                    ([value, label]) => (
+                                                        <SelectItem
+                                                            key={value}
+                                                            value={value}
+                                                        >
+                                                            {label}
+                                                        </SelectItem>
+                                                    ),
+                                                )}
+                                            </SelectContent>
+                                        </Select>
+                                    </TableCell>
+                                </TableRow>
+                            ))}
+                            {leads.data.length === 0 && (
+                                <TableRow>
+                                    <TableCell
+                                        colSpan={6}
+                                        className="px-5 py-16 text-center"
+                                    >
+                                        <Inbox className="mx-auto mb-3 h-8 w-8 text-gray-300" />
+                                        <p className="font-medium">
+                                            Лиды не найдены
+                                        </p>
+                                        <p className="mt-1 text-sm text-gray-500">
+                                            Измените фильтры или дождитесь новых
+                                            обращений в Telegram.
+                                        </p>
+                                    </TableCell>
+                                </TableRow>
+                            )}
+                        </TableBody>
+                    </Table>
+                    <div className="flex items-center justify-between border-t p-4 text-sm text-gray-500">
+                        <span>
+                            Страница {leads.current_page} из {leads.last_page}
+                        </span>
+                        <div className="flex gap-2">
+                            <Button
+                                variant="outline"
+                                className="px-3"
+                                disabled={!leads.prev_page_url}
+                                onClick={() =>
+                                    leads.prev_page_url &&
+                                    router.get(
+                                        leads.prev_page_url,
+                                        {},
+                                        { preserveState: true },
+                                    )
+                                }
+                            >
+                                Назад
+                            </Button>
+                            <Button
+                                variant="outline"
+                                className="px-3"
+                                disabled={!leads.next_page_url}
+                                onClick={() =>
+                                    leads.next_page_url &&
+                                    router.get(
+                                        leads.next_page_url,
+                                        {},
+                                        { preserveState: true },
+                                    )
+                                }
+                            >
+                                Далее
+                            </Button>
                         </div>
                     </div>
-                </div>
+                </Card>
             </div>
+            <Sheet
+                open={selected !== undefined}
+                onOpenChange={(open) => {
+                    if (!open) setSelectedId(null);
+                }}
+            >
+                <SheetContent
+                    side="right"
+                    className="w-full overflow-y-auto bg-white p-6 sm:max-w-xl"
+                >
+                    <SheetHeader className="p-0 pr-8">
+                        <SheetTitle className="text-xl font-semibold">
+                            {selected?.client_name ?? "Без имени"}
+                        </SheetTitle>
+                        <SheetDescription>
+                            История общения и данные, извлечённые AI
+                        </SheetDescription>
+                    </SheetHeader>
+                    {selected && (
+                        <>
+                            <section className="my-4 rounded-xl border bg-gray-50 p-4">
+                                <h2 className="font-semibold">
+                                    Извлечённые данные
+                                </h2>
+                                {Object.entries(selected.extracted_data ?? {})
+                                    .length === 0 ? (
+                                    <p className="mt-2 text-gray-500">
+                                        Данных пока нет
+                                    </p>
+                                ) : (
+                                    <dl className="mt-3 space-y-2">
+                                        {Object.entries(
+                                            selected.extracted_data ?? {},
+                                        ).map(([key, value]) => (
+                                            <div
+                                                key={key}
+                                                className="grid grid-cols-2 gap-3"
+                                            >
+                                                <dt className="break-words text-gray-500">
+                                                    {key}
+                                                </dt>
+                                                <dd className="break-words">
+                                                    {displayValue(value)}
+                                                </dd>
+                                            </div>
+                                        ))}
+                                    </dl>
+                                )}
+                                {selected.ai_summary && (
+                                    <p className="mt-4 whitespace-pre-wrap border-t pt-3 text-gray-600">
+                                        {selected.ai_summary}
+                                    </p>
+                                )}
+                            </section>
+                            <section
+                                aria-label="История переписки"
+                                className="space-y-4"
+                            >
+                                <h2 className="font-semibold">Переписка</h2>
+                                {(selected.messages ?? []).map((message) => (
+                                    <article
+                                        key={message.id}
+                                        className={`max-w-[90%] rounded-2xl p-4 ${message.sender_type === "client" ? "mr-auto bg-gray-100" : "ml-auto bg-indigo-50"}`}
+                                    >
+                                        <p className="mb-2 text-xs font-medium text-gray-500">
+                                            {message.sender_type === "client"
+                                                ? "Клиент"
+                                                : message.sender_type === "ai"
+                                                  ? "AI-ассистент"
+                                                  : "Менеджер"}
+                                        </p>
+                                        <p className="whitespace-pre-wrap break-words text-sm">
+                                            {message.content}
+                                        </p>
+                                        <time
+                                            dateTime={message.created_at}
+                                            className="mt-2 block text-xs text-gray-400"
+                                        >
+                                            {new Date(
+                                                message.created_at,
+                                            ).toLocaleString("ru-RU")}
+                                        </time>
+                                    </article>
+                                ))}
+                                {!selected.messages?.length && (
+                                    <p className="text-gray-500">
+                                        Сообщений пока нет
+                                    </p>
+                                )}
+                            </section>
+                        </>
+                    )}
+                </SheetContent>
+            </Sheet>
         </AuthenticatedLayout>
     );
 }

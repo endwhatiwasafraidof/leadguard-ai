@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 test('registration screen can be rendered', function () {
     $response = $this->get('/register');
 
@@ -8,6 +10,7 @@ test('registration screen can be rendered', function () {
 
 test('new users can register', function () {
     $response = $this->post('/register', [
+        'company_name' => 'Test Company',
         'name' => 'Test User',
         'email' => 'test@example.com',
         'password' => 'password',
