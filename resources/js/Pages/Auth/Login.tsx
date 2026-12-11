@@ -30,7 +30,9 @@ export default function Login({
 
     return (
         <GuestLayout>
-            <Head title="Log in" />
+            <Head title="Войти" />
+            <h1 className="mb-2 text-2xl font-semibold tracking-tight">Вход в LeadGuard AI</h1>
+            <p className="mb-6 text-sm text-gray-500">Управляйте входящими заявками вашей компании.</p>
 
             {status && (
                 <div className="mb-4 text-sm font-medium text-green-600">
@@ -40,7 +42,7 @@ export default function Login({
 
             <form onSubmit={submit}>
                 <div>
-                    <InputLabel htmlFor="email" value="Email" />
+                    <InputLabel htmlFor="email" value="Электронная почта" />
 
                     <TextInput
                         id="email"
@@ -57,7 +59,7 @@ export default function Login({
                 </div>
 
                 <div className="mt-4">
-                    <InputLabel htmlFor="password" value="Password" />
+                    <InputLabel htmlFor="password" value="Пароль" />
 
                     <TextInput
                         id="password"
@@ -85,7 +87,7 @@ export default function Login({
                             }
                         />
                         <span className="ms-2 text-sm text-gray-600">
-                            Remember me
+                            Запомнить меня
                         </span>
                     </label>
                 </div>
@@ -96,15 +98,16 @@ export default function Login({
                             href={route('password.request')}
                             className="rounded-md text-sm text-gray-600 underline hover:text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
                         >
-                            Forgot your password?
+                            Забыли пароль?
                         </Link>
                     )}
 
                     <PrimaryButton className="ms-4" disabled={processing}>
-                        Log in
+                        Войти
                     </PrimaryButton>
                 </div>
             </form>
+            <p className="mt-6 text-center text-sm text-gray-500">Нет аккаунта? <Link href={route('register')} className="font-medium text-emerald-700 hover:underline">Создать аккаунт</Link></p>
         </GuestLayout>
     );
 }

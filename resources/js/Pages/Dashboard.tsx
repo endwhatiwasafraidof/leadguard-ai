@@ -155,13 +155,14 @@ export default function Dashboard() {
                     <div className="rounded-xl border bg-white px-5 py-3">
                         <p className="text-xs text-gray-500">
                             Квота лидов ·{" "}
-                            {subscription?.plan ?? workspace?.plan ?? "—"}
+                            {planLabel(subscription?.plan ?? workspace?.plan)}
                         </p>
                         <p className="mt-1 text-lg font-semibold tabular-nums">
                             {subscription
                                 ? `${subscription.leads_used} / ${subscription.leads_limit}`
                                 : "Нет активной подписки"}
                         </p>
+                        {subscription && <QuotaProgress used={subscription.leads_used} limit={subscription.leads_limit} />}
                         {subscription &&
                             subscription.leads_used >=
                                 subscription.leads_limit && (
@@ -549,3 +550,5 @@ export default function Dashboard() {
         </AuthenticatedLayout>
     );
 }
+import { planLabel } from '@/lib/billing';
+import { QuotaProgress } from '@/Components/QuotaProgress';

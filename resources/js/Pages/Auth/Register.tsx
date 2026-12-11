@@ -26,6 +26,8 @@ export default function Register() {
     return (
         <GuestLayout>
             <Head title="Регистрация компании" />
+            <h1 className="mb-2 text-2xl font-semibold tracking-tight">Создайте рабочее пространство</h1>
+            <p className="mb-6 text-sm text-gray-500">Первый шаг к понятному потоку входящих заявок.</p>
 
             <form onSubmit={submit}>
                 <div>
@@ -70,7 +72,7 @@ export default function Register() {
                 </div>
 
                 <div className="mt-4">
-                    <InputLabel htmlFor="email" value="Рабочий Email" />
+                    <InputLabel htmlFor="email" value="Рабочая электронная почта" />
 
                     <TextInput
                         id="email"

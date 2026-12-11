@@ -1,58 +1,208 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# LeadGuard AI
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+**B2B Micro-SaaS для квалификации входящих заявок малого бизнеса в Telegram.**
 
-## About Laravel
+Клиент пишет боту, система отвечает по базе знаний компании, собирает контакты и бюджет,
+оценивает интерес и передаёт менеджеру структурированное резюме. Владелец видит
+входящие лиды, переписки и доступную квоту в одном рабочем пространстве.
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+Проект демонстрирует полный продуктовый сценарий: от настройки бота и базы знаний до
+обработки обращений, передачи горячего лида и оплаты тарифа. Публичная версия работает
+с детерминированным `DemoLeadAnalyzer`: это демонстрация пайплайна, а не подключённая LLM.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## Возможности
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+- Дашборд: KPI, фильтры Hot / Warm / Cold / Spam, поиск и смена статуса лида.
+- Панель переписки с сообщениями клиента и AI, контактами, бюджетом и резюме.
+- База знаний: услуги и цены, FAQ, общая информация, категории и управление активностью.
+- Telegram: зашифрованный токен, настройка webhook, ответы клиентам и уведомления владельцу.
+- Квалификация: скоринг 0–100, извлечение телефона, email и бюджета через контракт анализатора.
+- Подписки и квоты, история платежей, демо-оплата и HTTP-шлюз ЮKassa.
+- Изоляция компаний и Feature-тесты критических сценариев.
 
-## Learning Laravel
+## Интерфейс и демо
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+После заполнения БД сидером доступен аккаунт:
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
-
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
-
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
-
-```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
+```text
+Email:  owner@leadguard.demo
+Пароль: password
+Компания: Студия веб-разработки «Вектор»
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+Демо содержит 2 Hot, 2 Warm, 2 Cold и 1 Spam, подробные переписки горячих лидов,
+5 материалов базы знаний и оплаченный Pro-платёж. Лимит — 500 лидов, использовано 7.
+Токен бота в демо является заглушкой: для реальной отправки замените его в настройках.
+Демо-аккаунт предназначен для локального стенда, не для публичной production-БД.
 
-## Contributing
+## Архитектура
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+### Изоляция workspace
 
-## Code of Conduct
+Бизнес-модели используют `BelongsToWorkspace` с глобальным Eloquent-скоупом.
+Workspace пользовательских операций определяется из авторизованного пользователя;
+`workspace_id` из тела запроса не используется для назначения владельца данных.
+Фоновые задачи устанавливают контекст по найденной интеграции или сохранённому платежу
+и явно ограничивают запросы этим workspace. Это изоляция на уровне приложения,
+а не нативные RLS-политики MySQL.
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+### Open-Core и контракты
 
-## Security Vulnerabilities
+- `LeadAnalyzerInterface` отделяет продуктовый пайплайн от анализа и промптов.
+  Публичный `DemoLeadAnalyzer` использует безопасные демонстрационные правила;
+  коммерческий анализатор подключается из приватного модуля через DI/config.
+- `PaymentGatewayInterface` отделяет биллинг от провайдера: локальный `DemoPaymentGateway`
+  и `YooKassaPaymentGateway` выбираются через `services.billing.driver`.
+- Контроллеры отвечают за HTTP, FormRequest — за валидацию, Actions — за бизнес-логику.
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+### Асинхронный Telegram-пайплайн
 
-## License
+```mermaid
+flowchart LR
+    T[Telegram] --> W[Webhook controller]
+    W --> Q[Redis queue]
+    Q --> J[ProcessTelegramUpdateJob]
+    J --> A[QualifyLeadAction]
+    A --> K[База знаний и история]
+    A --> L[LeadAnalyzerInterface]
+    A --> R[Ответ клиенту]
+    A --> N[Уведомление владельцу]
+```
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+Контроллер принимает обновление и ставит задачу в очередь, не выполняя анализ и HTTP-вызовы.
+Новый лид расходует квоту под блокировкой; без действующей подписки или свободного лимита
+новые лиды не создаются. Последующие сообщения существующего лида не расходуют квоту снова.
+Повтор `telegram_message_id` использует сохранённый результат анализа.
+Признаки доставки позволяют повторять неудавшуюся отправку. При аварии между отправкой
+в Telegram и фиксацией результата в БД повтор сообщения всё ещё возможен.
+
+### Идемпотентный биллинг
+
+Исходящий запрос ЮKassa получает `Idempotence-Key` из Payment. Входящий webhook
+обрабатывается фоновой задачей: перед активацией статус, сумма и валюта сверяются через API.
+`HandlePaymentWebhookAction` выполняет изменения в `DB::transaction()` с `lockForUpdate()`
+для workspace, платежа и прежних подписок. Повторный `external_payment_id` со статусом
+`succeeded` не создаёт подписку и не сбрасывает использованную квоту повторно.
+Каждая новая успешная оплата начинает новый период на 30 дней. Автосписания не подключены.
+
+## Технологический стек
+
+PHP 8.3+, Laravel 13, React 18, TypeScript в strict mode, Inertia.js 2,
+Tailwind CSS 3, shadcn/ui на Base UI, lucide-react, Vite 8, MySQL 8,
+Redis и Pest. Новые PHP-файлы используют `declare(strict_types=1)`.
+Точные версии зафиксированы в `composer.lock` и `package-lock.json`.
+
+## Схема данных
+
+Восемь основных таблиц приложения; служебные таблицы Laravel для сессий, кэша и очередей
+не входят в это число.
+
+| Таблица | Назначение и связи |
+| --- | --- |
+| `workspaces` | Компания, slug, тариф, настройки |
+| `users` | Пользователь, роль и `workspace_id` |
+| `telegram_integrations` | Бот компании, зашифрованный токен, секрет webhook, чат владельца |
+| `knowledge_items` | Материал компании: категория, содержание, активность и порядок |
+| `leads` | Клиент workspace: Telegram-чат, скоринг, температура, статус и JSON данных |
+| `messages` | Сообщение workspace и лида, направление, автор, метаданные AI/доставки |
+| `subscriptions` | Тариф workspace, срок, статус, лимит и использованная квота |
+| `payments` | Платёж workspace, подписка, внешний ID, ключ идемпотентности, сумма и статус |
+
+## Локальный запуск
+
+Нужны PHP с расширениями проекта (включая PDO MySQL, mbstring и Redis), Composer,
+Node.js версии, поддерживаемой Vite 8 (например 22.12+), MySQL 8 и Redis.
+
+1. Клонируйте репозиторий и установите зависимости:
+
+   ```sh
+   composer install
+   npm ci --legacy-peer-deps
+   ```
+
+2. Скопируйте окружение и создайте ключ:
+
+   ```powershell
+   Copy-Item .env.example .env
+   php artisan key:generate
+   ```
+
+3. Создайте БД `leadguard_ai`, настройте соединения в `.env`:
+
+   ```dotenv
+   APP_NAME="LeadGuard AI"
+   APP_URL=http://localhost:8000
+   DB_CONNECTION=mysql
+   DB_HOST=127.0.0.1
+   DB_PORT=3306
+   DB_DATABASE=leadguard_ai
+   DB_USERNAME=root
+   DB_PASSWORD=
+   REDIS_HOST=127.0.0.1
+   REDIS_PORT=6379
+   QUEUE_CONNECTION=redis
+   TELEGRAM_QUEUE_CONNECTION=redis
+   BILLING_QUEUE_CONNECTION=redis
+   AI_DRIVER=demo
+   BILLING_DRIVER=demo
+   ```
+
+   В OSPanel используйте реальные адреса модулей из `hosts`: на проверенном стенде
+   MySQL доступен как `MySQL-8.0`, Redis — `127.0.1.20:6379`.
+   При отсутствии Redis локально можно выбрать `database` для всех трёх очередей
+   и запускать `queue:work database`. Драйвер `sync` переносит работу внутрь HTTP-запроса
+   и не подходит для асинхронного приёма вебхуков.
+
+4. Заполните новую БД и соберите интерфейс:
+
+   ```sh
+   php artisan config:clear
+   php artisan migrate --seed
+   npm run build
+   ```
+
+   Для полного сброса **только тестового стенда**: `php artisan migrate:fresh --seed`.
+   Эта команда удаляет существующие таблицы и данные. Сидер рассчитан на пустую БД.
+
+5. В отдельных терминалах запустите приложение и воркер:
+
+   ```sh
+   php artisan serve
+   php artisan queue:work redis --tries=5 --timeout=60
+   ```
+
+   Для разработки интерфейса дополнительно запустите `npm run dev`.
+   В PowerShell при блокировке `npm.ps1` используйте `npm.cmd run build`.
+   Откройте `http://localhost:8000` и войдите в демо-аккаунт.
+
+6. Для настоящего Telegram-бота нужен публичный HTTPS URL. Укажите его в `APP_URL`,
+   сохраните токен бота в интерфейсе и нажмите «Привязать Webhook в Telegram».
+   Подробности: [Telegram pipeline](docs/telegram-pipeline.md).
+   Настройка ЮKassa и проверка демо-оплаты: [Billing](docs/billing.md).
+
+## Проверки
+
+```sh
+php artisan test
+npm run build
+php vendor/bin/pint --dirty
+```
+
+Feature-тесты используют отдельную SQLite in-memory БД, `Http::fake()` и фальшивые
+очереди/синхронный прогон задач. Они проверяют изоляцию компаний, CRUD, квоты,
+повторы вебхуков, ошибки доставки и идемпотентную активацию подписок.
+Тесты не заменяют нагрузочную проверку Redis и конкуренции блокировок в MySQL.
+
+## Скриншоты интерфейса
+
+Места для снимков интерфейса после локального запуска. PNG-файлы пока не добавлены;
+перечень кадров и правила размещения: [docs/screenshots](docs/screenshots/README.md).
+
+| Экран | Файл |
+| --- | --- |
+| Лендинг | [landing.png](docs/screenshots/landing.png) |
+| Дашборд | [dashboard.png](docs/screenshots/dashboard.png) |
+| Переписка лида | [lead-chat.png](docs/screenshots/lead-chat.png) |
+| База знаний | [knowledge-base.png](docs/screenshots/knowledge-base.png) |
+| Telegram-бот | [telegram-settings.png](docs/screenshots/telegram-settings.png) |
+| Тарифы и оплата | [billing.png](docs/screenshots/billing.png) |

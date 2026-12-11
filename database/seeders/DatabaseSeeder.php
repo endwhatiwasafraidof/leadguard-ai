@@ -8,6 +8,8 @@ use App\Actions\Auth\RegisterWorkspaceOwnerAction;
 use App\Models\KnowledgeItem;
 use App\Models\Lead;
 use App\Models\Message;
+use App\Models\Payment;
+use App\Models\Subscription;
 use App\Models\TelegramIntegration;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Str;
@@ -16,111 +18,50 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        $registerAction = new RegisterWorkspaceOwnerAction();
-
-        $owner = $registerAction->execute(
-            companyName: 'Студия веб-разработки «Вектор»',
-            ownerName: 'Александр Балтовский',
-            email: 'owner@leadguard.demo',
-            plainPassword: 'password',
-        );
-
+        $owner = app(RegisterWorkspaceOwnerAction::class)->execute('Студия веб-разработки «Вектор»', 'Александр Балтовский', 'owner@leadguard.demo', 'password');
         $workspaceId = $owner->workspace_id;
-
-        $integration = TelegramIntegration::create([
-            'workspace_id' => $workspaceId,
-            'bot_username' => 'vector_agency_lead_bot',
-            'bot_token' => '000000000:DEMO_TOKEN_REPLACE_IN_SETTINGS',
-            'webhook_secret' => Str::random(48),
-            'manager_chat_id' => '123456789',
-            'is_active' => true,
-        ]);
-
-        KnowledgeItem::insert([
-            [
-                'workspace_id' => $workspaceId,
-                'title' => 'Разработка корпоративного сайта / лендинга',
-                'category' => 'pricing',
-                'content' => 'Срок разработки от 10 рабочих дней. Стоимость от 65 000 ₽. Включены дизайн, адаптивная вёрстка, подключение CRM и базовое SEO.',
-                'is_active' => true,
-                'sort_order' => 1,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ],
-            [
-                'workspace_id' => $workspaceId,
-                'title' => 'Разработка Telegram-бота и мини-приложения',
-                'category' => 'pricing',
-                'content' => 'Срок от 7 дней. Стоимость от 45 000 ₽. Интеграция с ЮKassa, Google Таблицами, Bitrix24 и AmoCRM.',
-                'is_active' => true,
-                'sort_order' => 2,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ],
-            [
-                'workspace_id' => $workspaceId,
-                'title' => 'График работы и условия оплаты',
-                'category' => 'faq',
-                'content' => 'Работаем по договору с ИП и ООО (без НДС). Оплата 50% предоплата, 50% после приёмки проекта. На связи Пн–Пт с 10:00 до 19:00 МСК.',
-                'is_active' => true,
-                'sort_order' => 3,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ],
-        ]);
-
-        $hotLead = Lead::create([
-            'workspace_id' => $workspaceId,
-            'telegram_integration_id' => $integration->id,
-            'external_chat_id' => '901001',
-            'telegram_username' => 'dmitry_stroy',
-            'client_name' => 'Дмитрий Соколов',
-            'phone' => '+7 (913) 555-34-12',
-            'score' => 92,
-            'temperature' => 'hot',
-            'status' => 'qualified',
-            'ai_summary' => 'Нужен лендинг для строительной компании к следующему понедельнику. Бюджет 90 000 ₽, оставил телефон.',
-            'extracted_data' => ['budget' => '90 000 ₽', 'urgent' => true, 'niche' => 'Строительство'],
-            'last_message_at' => now()->subMinutes(12),
-        ]);
-
-        Message::create([
-            'workspace_id' => $workspaceId,
-            'lead_id' => $hotLead->id,
-            'direction' => 'incoming',
-            'sender_type' => 'client',
-            'content' => 'Добрый день! Сколько стоит лендинг под ключ? Нужно срочно запустить рекламу, бюджет около 90 тыс, мой номер +7 (913) 555-34-12.',
-        ]);
-
-        Message::create([
-            'workspace_id' => $workspaceId,
-            'lead_id' => $hotLead->id,
-            'direction' => 'outgoing',
-            'sender_type' => 'ai',
-            'content' => "По вашему вопросу (Разработка корпоративного сайта / лендинга): Срок разработки от 10 рабочих дней. Стоимость от 65 000 ₽.\n\nСпасибо, зафиксировал все детали! Передал вашу заявку персональному менеджеру, скоро свяжемся.",
-            'ai_metadata' => ['driver' => 'demo', 'score' => 92],
-        ]);
-
-        $warmLead = Lead::create([
-            'workspace_id' => $workspaceId,
-            'telegram_integration_id' => $integration->id,
-            'external_chat_id' => '901002',
-            'telegram_username' => 'elena_marketing',
-            'client_name' => 'Елена Морозова',
-            'score' => 55,
-            'temperature' => 'warm',
-            'status' => 'qualifying',
-            'ai_summary' => 'Интересуется Telegram-ботом с приёмом оплаты. Бюджет и телефон ещё не уточнены.',
-            'extracted_data' => ['matched_topic' => 'Разработка Telegram-бота и мини-приложения'],
-            'last_message_at' => now()->subHours(2),
-        ]);
-
-        Message::create([
-            'workspace_id' => $workspaceId,
-            'lead_id' => $warmLead->id,
-            'direction' => 'incoming',
-            'sender_type' => 'client',
-            'content' => 'Привет! Делаете ботов для Telegram с оплатой картой?',
-        ]);
+        $subscription = Subscription::where('workspace_id', $workspaceId)->firstOrFail();
+        $subscription->update(['plan' => 'pro', 'leads_limit' => 500, 'leads_used' => 7]);
+        $owner->workspace->update(['plan' => 'pro']);
+        $integration = TelegramIntegration::create(['workspace_id' => $workspaceId, 'bot_username' => 'vector_agency_lead_bot', 'bot_token' => '000000000:DEMO_TOKEN_REPLACE_IN_SETTINGS', 'webhook_secret' => Str::random(48), 'manager_chat_id' => '123456789', 'is_active' => true]);
+        $knowledge = [
+            ['Лендинг под ключ', 'pricing', 'От 65 000 ₽. Дизайн, адаптивная вёрстка, форма заявки и подключение аналитики.'],
+            ['Интернет-магазин', 'pricing', 'От 180 000 ₽. Каталог, корзина, оплата и интеграция доставки.'],
+            ['Telegram-бот', 'pricing', 'От 45 000 ₽. Сценарии диалога, приём заявок и интеграция с CRM.'],
+            ['Сроки разработки', 'faq', 'Лендинг — от 10 рабочих дней, магазин — от 30, бот — от 7. Срок фиксируем после согласования задачи.'],
+            ['Условия оплаты', 'general', 'Работаем по договору. 50% предоплата, 50% после приёмки. Передаём исходники и предоставляем 30 дней поддержки.'],
+        ];
+        foreach ($knowledge as $index => [$title, $category, $content]) {
+            KnowledgeItem::create(['workspace_id' => $workspaceId, 'title' => $title, 'category' => $category, 'content' => $content, 'is_active' => true, 'sort_order' => $index]);
+        }
+        $clients = [
+            ['Дмитрий Соколов', 'dmitry_stroy', 'hot', 92, '+7 (913) 555-34-12', '90 000 ₽', 'Лендинг для строительной компании. Запуск через три недели, готов обсудить договор.'],
+            ['Анна Крылова', 'anna_shop', 'hot', 88, '+7 (916) 555-20-18', '250 000 ₽', 'Интернет-магазин косметики на 300 товаров. Нужны онлайн-оплата и доставка.'],
+            ['Елена Морозова', 'elena_marketing', 'warm', 62, null, '60 000 ₽', 'Интересуется Telegram-ботом для записи клиентов. Согласует проект с руководителем.'],
+            ['Артём Волков', 'artem_coffee', 'warm', 53, null, '70 000 ₽', 'Лендинг кофейни. Уточняет состав работ, выбирает подрядчика.'],
+            ['Мария Лебедева', 'maria_design', 'cold', 28, null, null, 'Запрашивает портфолио. Задача и бюджет пока не определены.'],
+            ['Сергей Орлов', 'sergey_start', 'cold', 20, null, null, 'Планирует запуск бизнеса осенью. Сравнивает варианты сайта.'],
+            ['Рекламная рассылка', 'promo_channel', 'spam', 5, null, null, 'Нерелевантная массовая реклама продвижения канала.'],
+        ];
+        foreach ($clients as $index => [$name, $username, $temperature, $score, $phone, $budget, $summary]) {
+            $last = now()->subMinutes(12 + $index * 37);
+            $lead = Lead::create(['workspace_id' => $workspaceId, 'telegram_integration_id' => $integration->id, 'external_chat_id' => (string) (901001 + $index), 'client_name' => $name, 'telegram_username' => $username, 'phone' => $phone, 'score' => $score, 'temperature' => $temperature, 'status' => match ($temperature) {
+                'hot' => 'handoff', 'warm' => 'qualifying', 'spam' => 'closed', default => 'new'
+            }, 'ai_summary' => $summary, 'extracted_data' => array_filter(['phone' => $phone, 'budget' => $budget], fn (?string $value): bool => $value !== null), 'last_message_at' => $last]);
+            $dialogue = $temperature === 'hot' ? [
+                'Здравствуйте! '.$summary,
+                'Добрый день! Расскажите, что нужно включить в проект и какой бюджет вы планируете?',
+                'Бюджет '.$budget.'. Нужны дизайн, адаптивная версия и сбор заявок.',
+                'Выполняем такие проекты по договору, оплата 50/50. Оставьте телефон для обсуждения деталей.',
+                'Мой номер '.$phone.'. Можно позвонить завтра после 11:00.',
+                'Спасибо! Зафиксировал задачу, бюджет и контакт. Менеджер свяжется с вами для согласования.',
+            ] : [$temperature === 'spam' ? 'Предлагаем раскрутку канала, быстрый заработок!' : $summary, $temperature === 'spam' ? 'Спасибо. Здесь принимаются обращения по разработке сайтов и ботов.' : 'Спасибо за интерес! Уточните задачу и удобный способ связи — поможем подобрать решение.'];
+            foreach ($dialogue as $position => $text) {
+                $client = $position % 2 === 0;
+                $at = $last->copy()->subMinutes(count($dialogue) - 1 - $position);
+                Message::create(['workspace_id' => $workspaceId, 'lead_id' => $lead->id, 'direction' => $client ? 'incoming' : 'outgoing', 'sender_type' => $client ? 'client' : 'ai', 'content' => $text, 'ai_metadata' => $client ? null : ['driver' => 'demo'], 'created_at' => $at, 'updated_at' => $at]);
+            }
+        }
+        Payment::create(['workspace_id' => $workspaceId, 'subscription_id' => $subscription->id, 'provider' => 'demo', 'external_payment_id' => 'demo-seed-'.Str::uuid(), 'idempotency_key' => (string) Str::uuid(), 'amount' => 1990, 'currency' => 'RUB', 'status' => 'succeeded', 'paid_at' => now(), 'payload' => ['plan' => 'pro', 'leads_limit' => 500]]);
     }
 }
