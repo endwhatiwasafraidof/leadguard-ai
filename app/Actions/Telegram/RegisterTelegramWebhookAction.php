@@ -5,8 +5,7 @@ declare(strict_types=1);
 namespace App\Actions\Telegram;
 
 use App\Models\User;
-use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Support\Facades\Http;
+use App\Services\Telegram\TelegramBotService;
 
 final class RegisterTelegramWebhookAction
 {
@@ -26,18 +25,11 @@ final class RegisterTelegramWebhookAction
             return ['success' => false, 'message' => 'Для Telegram нужен публичный HTTPS URL. Настройте адрес приложения и повторите попытку.'];
         }
 
-        try {
-            $response = Http::asJson()->connectTimeout(5)->timeout(15)
-                ->withOptions(['allow_redirects' => false])
-                ->post('https://api.telegram.org/bot'.$integration->bot_token.'/setWebhook', [
-                    'url' => $webhookUrl,
-                    'secret_token' => $integration->webhook_secret,
-                ]);
-
-            if ($response->successful() && $response->json('ok') === true && $response->json('result') === true) {
-                return ['success' => true, 'message' => 'Webhook успешно привязан в Telegram.'];
-            }
-        } catch (ConnectionException) {
+        $response = app(TelegramBotService::class)->setWebhook($integration->bot_token, $webhookUrl);
+        if (($response['ok'] ?? false) === true && ($response['result'] ?? false) === true) {
+            return ['success' => true, 'message' => 'Webhook успешно привязан в Telegram.'];
+        }
+        if ($response['connection_error'] ?? false) {
             // Exception URLs contain bot credentials; never flash or log their text.
             return ['success' => false, 'message' => 'Не удалось связаться с Telegram. Попробуйте ещё раз.'];
         }

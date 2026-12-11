@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     /*
@@ -39,6 +41,10 @@ return [
         'driver' => env('AI_DRIVER', 'demo'),
         'api_key' => env('AI_API_KEY'),
         'model' => env('AI_MODEL', 'gpt-4o-mini'),
+    ],
+
+    'telegram' => [
+        'queue_connection' => env('TELEGRAM_QUEUE_CONNECTION', config('queue.default')),
     ],
 
 ];
