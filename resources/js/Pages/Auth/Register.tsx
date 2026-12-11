@@ -27,7 +27,7 @@ export default function Register() {
         <GuestLayout>
             <Head title="Регистрация компании" />
             <h1 className="mb-2 text-2xl font-semibold tracking-tight">Создайте рабочее пространство</h1>
-            <p className="mb-6 text-sm text-gray-500">Первый шаг к понятному потоку входящих заявок.</p>
+            <p className="mb-6 text-sm text-zinc-400">Первый шаг к понятному потоку входящих заявок.</p>
 
             <form onSubmit={submit}>
                 <div>
@@ -133,7 +133,7 @@ export default function Register() {
                 <div className="mt-4 flex items-center justify-end">
                     <Link
                         href={route("login")}
-                        className="rounded-md text-sm text-gray-600 underline hover:text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+                        className="rounded-md text-sm text-zinc-400 underline hover:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-2 ring-offset-zinc-950"
                     >
                         Уже есть аккаунт?
                     </Link>

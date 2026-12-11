@@ -21,12 +21,12 @@ final class QualifyLeadAction
     public function __construct(private readonly LeadAnalyzerInterface $analyzer, private readonly TelegramBotService $telegram) {}
 
     /** @param array{external_chat_id: string, telegram_username: ?string, client_name: ?string} $sender */
-    public function execute(TelegramIntegration $integration, array $sender, string $incomingText, string $telegramMessageId): ?Lead
+    public function execute(TelegramIntegration $integration, array $sender, string $incomingText, string $telegramMessageId, bool $simulate = false): ?Lead
     {
         if (! $integration->is_active) {
             return null;
         }
-        $outgoing = DB::transaction(function () use ($integration, $sender, $incomingText, $telegramMessageId): ?Message {
+        $outgoing = DB::transaction(function () use ($integration, $sender, $incomingText, $telegramMessageId, $simulate): ?Message {
             // One lock order for quota accounting, first-contact creation and repeated updates.
             Workspace::whereKey($integration->workspace_id)->lockForUpdate()->firstOrFail();
             $lead = Lead::withoutGlobalScope('workspace')->where('workspace_id', $integration->workspace_id)
@@ -80,12 +80,15 @@ final class QualifyLeadAction
                 'workspace_id' => $integration->workspace_id, 'lead_id' => $lead->id,
                 'direction' => 'outgoing', 'sender_type' => 'ai', 'content' => $result->replyText,
                 'ai_metadata' => [...$result->metadata, 'incoming_message_id' => $incoming->id,
-                    'delivered' => false, 'notify_owner' => $result->shouldNotifyOwner && ! $wasHandedOff],
+                    'delivered' => false, 'simulation' => $simulate, 'notify_owner' => ! $simulate && $result->shouldNotifyOwner && ! $wasHandedOff],
             ]);
         });
 
         if ($outgoing === null) {
             return null;
+        }
+        if ($simulate) {
+            return Lead::withoutGlobalScope('workspace')->where('workspace_id', $integration->workspace_id)->findOrFail($outgoing->lead_id);
         }
         // Persist analysis before HTTP calls. Retries reuse the saved answer and quota.
         $delivered = DB::transaction(function () use ($integration, $outgoing): bool {

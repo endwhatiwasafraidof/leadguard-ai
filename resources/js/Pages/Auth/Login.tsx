@@ -32,7 +32,7 @@ export default function Login({
         <GuestLayout>
             <Head title="Войти" />
             <h1 className="mb-2 text-2xl font-semibold tracking-tight">Вход в LeadGuard AI</h1>
-            <p className="mb-6 text-sm text-gray-500">Управляйте входящими заявками вашей компании.</p>
+            <p className="mb-6 text-sm text-zinc-400">Управляйте входящими заявками вашей компании.</p>
 
             {status && (
                 <div className="mb-4 text-sm font-medium text-green-600">
@@ -86,7 +86,7 @@ export default function Login({
                                 )
                             }
                         />
-                        <span className="ms-2 text-sm text-gray-600">
+                        <span className="ms-2 text-sm text-zinc-400">
                             Запомнить меня
                         </span>
                     </label>
@@ -96,7 +96,7 @@ export default function Login({
                     {canResetPassword && (
                         <Link
                             href={route('password.request')}
-                            className="rounded-md text-sm text-gray-600 underline hover:text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+                            className="rounded-md text-sm text-zinc-400 underline hover:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-2 ring-offset-zinc-950"
                         >
                             Забыли пароль?
                         </Link>
@@ -107,7 +107,7 @@ export default function Login({
                     </PrimaryButton>
                 </div>
             </form>
-            <p className="mt-6 text-center text-sm text-gray-500">Нет аккаунта? <Link href={route('register')} className="font-medium text-emerald-700 hover:underline">Создать аккаунт</Link></p>
+            <p className="mt-6 text-center text-sm text-zinc-400">Нет аккаунта? <Link href={route('register')} className="font-medium text-emerald-300 hover:underline">Создать аккаунт</Link></p>
         </GuestLayout>
     );
 }

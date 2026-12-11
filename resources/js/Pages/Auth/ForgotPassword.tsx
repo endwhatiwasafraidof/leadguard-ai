@@ -20,7 +20,7 @@ export default function ForgotPassword({ status }: { status?: string }) {
         <GuestLayout>
             <Head title="Восстановление пароля" />
 
-            <div className="mb-4 text-sm text-gray-600">
+            <div className="mb-4 text-sm text-zinc-400">
                 Укажите электронную почту аккаунта. Мы отправим ссылку для создания нового пароля.
             </div>
 

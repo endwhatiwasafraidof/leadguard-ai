@@ -23,7 +23,7 @@ export default function ConfirmPassword() {
         <GuestLayout>
             <Head title="Подтверждение пароля" />
 
-            <div className="mb-4 text-sm text-gray-600">
+            <div className="mb-4 text-sm text-zinc-400">
                 Для продолжения подтвердите пароль вашего аккаунта.
             </div>
 

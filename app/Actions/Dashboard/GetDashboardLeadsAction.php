@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions\Dashboard;
 
+use App\Actions\Telegram\GetTelegramIntegrationAction;
 use App\Models\Lead;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -37,6 +38,12 @@ final class GetDashboardLeadsAction
             ->paginate(20)->withQueryString();
 
         return [
+            'telegram' => $user->isOwner() ? (function () use ($user): array {
+                $integration = app(GetTelegramIntegrationAction::class)->execute($user);
+
+                return ['active' => $integration?->is_active ?? false, 'bot_username' => $integration?->bot_username,
+                    'webhook_url' => $integration ? '/api/webhooks/telegram/'.$integration->webhook_secret : null];
+            })() : null,
             'metrics' => [
                 'total_leads' => (int) $metrics->total_leads,
                 'hot_leads' => (int) $metrics->hot_leads,

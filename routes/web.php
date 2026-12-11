@@ -26,6 +26,7 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
     Route::get('/billing/demo-checkout/{payment}', [BillingController::class, 'demo'])->name('billing.demo');
     Route::post('/billing/demo-checkout/{payment}/confirm', [BillingController::class, 'confirm'])->name('billing.demo.confirm');
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+    Route::post('/dashboard/simulate-webhook', [DashboardController::class, 'simulate'])->middleware('throttle:10,1')->name('dashboard.simulate');
     Route::patch('/leads/{lead}/status', [DashboardController::class, 'updateStatus'])->name('leads.status.update');
     Route::get('/knowledge-base', [KnowledgeItemController::class, 'index'])->name('knowledge-base.index');
     Route::post('/knowledge-base', [KnowledgeItemController::class, 'store'])->name('knowledge-base.store');

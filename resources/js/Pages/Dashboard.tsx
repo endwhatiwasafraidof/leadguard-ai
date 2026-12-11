@@ -3,6 +3,7 @@ import { Head, router, usePage } from "@inertiajs/react";
 import { Flame, Gauge, Inbox, Search, Users } from "lucide-react";
 import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout";
 import { Badge } from "@/Components/ui/badge";
+import { TelegramSimulator, type DashboardTelegram } from '@/Components/TelegramSimulator';
 import { Button } from "@/Components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/Components/ui/card";
 import { Input } from "@/Components/ui/input";
@@ -38,6 +39,7 @@ import type {
 } from "@/types/models";
 
 type DashboardProps = PageProps<{
+    telegram: DashboardTelegram | null;
     metrics: {
         total_leads: number;
         hot_leads: number;
@@ -61,10 +63,10 @@ const temperatures: Record<LeadTemperature, string> = {
     spam: "Spam",
 };
 const temperatureStyles: Record<LeadTemperature, string> = {
-    hot: "border-orange-200 bg-orange-50 text-orange-700",
-    warm: "border-amber-200 bg-amber-50 text-amber-700",
-    cold: "border-sky-200 bg-sky-50 text-sky-700",
-    spam: "border-gray-200 bg-gray-100 text-gray-600",
+    hot: "border-orange-500/30 bg-orange-500/10 text-orange-300",
+    warm: "border-amber-500/30 bg-amber-500/10 text-amber-300",
+    cold: "border-zinc-700 bg-zinc-800 text-zinc-300",
+    spam: "border-zinc-800 bg-zinc-950 text-zinc-400",
 };
 function displayValue(value: JsonValue | undefined): string {
     if (value === null || value === undefined || value === "") return "—";
@@ -72,7 +74,7 @@ function displayValue(value: JsonValue | undefined): string {
 }
 
 export default function Dashboard() {
-    const { workspace, subscription, metrics, leads, filters } =
+    const { workspace, subscription, metrics, leads, filters, telegram } =
         usePage<DashboardProps>().props;
     const [search, setSearch] = useState(filters.search);
     const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -114,25 +116,25 @@ export default function Dashboard() {
             label: "Всего лидов",
             value: metrics.total_leads,
             icon: Users,
-            style: "bg-white",
+            style: "bg-zinc-900/70",
         },
         {
             label: "Горячие лиды",
             value: metrics.hot_leads,
             icon: Flame,
-            style: "bg-orange-50",
+            style: "bg-orange-500/10",
         },
         {
             label: "Средний скоринг",
             value: metrics.average_score,
             icon: Gauge,
-            style: "bg-white",
+            style: "bg-zinc-900/70",
         },
         {
             label: "Остаток квоты",
             value: metrics.remaining_quota,
             icon: Inbox,
-            style: "bg-emerald-50",
+            style: "bg-emerald-500/10",
         },
     ];
 
@@ -142,18 +144,18 @@ export default function Dashboard() {
             <div className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
                 <header className="flex flex-wrap items-center justify-between gap-4">
                     <div>
-                        <p className="text-sm font-medium text-gray-500">
+                        <p className="text-sm font-medium text-zinc-400">
                             Рабочее пространство
                         </p>
-                        <h1 className="mt-1 text-3xl font-semibold tracking-tight">
+                        <div className="mt-1 flex flex-wrap items-center gap-4"><h1 className="text-3xl font-semibold tracking-tight">
                             {workspace?.name ?? "Дашборд"}
-                        </h1>
-                        <p className="mt-2 text-sm text-gray-500">
+                        </h1>{telegram && <TelegramSimulator telegram={telegram} />}</div>
+                        <p className="mt-2 text-sm text-zinc-400">
                             Входящие обращения и результаты AI-квалификации
                         </p>
                     </div>
-                    <div className="rounded-xl border bg-white px-5 py-3">
-                        <p className="text-xs text-gray-500">
+                    <div className="rounded-xl border bg-zinc-900/70 px-5 py-3">
+                        <p className="text-xs text-zinc-400">
                             Квота лидов ·{" "}
                             {planLabel(subscription?.plan ?? workspace?.plan)}
                         </p>
@@ -166,7 +168,7 @@ export default function Dashboard() {
                         {subscription &&
                             subscription.leads_used >=
                                 subscription.leads_limit && (
-                                <p className="text-xs text-orange-700">
+                                <p className="text-xs text-orange-300">
                                     Квота исчерпана
                                 </p>
                             )}
@@ -182,11 +184,11 @@ export default function Dashboard() {
                             className={`gap-4 border p-5 shadow-sm ${style}`}
                         >
                             <CardHeader className="flex flex-row items-center justify-between p-0">
-                                <CardTitle className="text-sm font-medium text-gray-600">
+                                <CardTitle className="text-sm font-medium text-zinc-400">
                                     {label}
                                 </CardTitle>
                                 <Icon
-                                    className="h-5 w-5 text-gray-400"
+                                    className="h-5 w-5 text-zinc-500"
                                     aria-hidden="true"
                                 />
                             </CardHeader>
@@ -196,12 +198,12 @@ export default function Dashboard() {
                         </Card>
                     ))}
                 </section>
-                <Card className="gap-0 border bg-white p-0 shadow-sm">
+                <Card className="gap-0 border bg-zinc-900/70 p-0 shadow-sm">
                     <CardHeader className="space-y-4 border-b p-5">
                         <div className="flex flex-wrap items-center justify-between gap-3">
                             <CardTitle className="text-lg font-semibold">
                                 Входящие лиды{" "}
-                                <span className="ml-2 text-sm font-normal text-gray-400">
+                                <span className="ml-2 text-sm font-normal text-zinc-500">
                                     {leads.total}
                                 </span>
                             </CardTitle>
@@ -281,7 +283,7 @@ export default function Dashboard() {
                     {statusError && (
                         <p
                             role="alert"
-                            className="px-5 py-3 text-sm text-red-700"
+                            className="px-5 py-3 text-sm text-red-300"
                         >
                             {statusError}
                         </p>
@@ -301,7 +303,7 @@ export default function Dashboard() {
                             {leads.data.map((lead) => (
                                 <TableRow
                                     key={lead.id}
-                                    className="cursor-pointer hover:bg-gray-50"
+                                    className="cursor-pointer hover:bg-zinc-800/60"
                                     onClick={() => setSelectedId(lead.id)}
                                 >
                                     <TableCell className="pl-5">
@@ -314,7 +316,7 @@ export default function Dashboard() {
                                         >
                                             {lead.client_name ?? "Без имени"}
                                         </button>
-                                        <p className="mt-1 text-xs text-gray-500">
+                                        <p className="mt-1 text-xs text-zinc-400">
                                             {lead.telegram_username
                                                 ? `@${lead.telegram_username.replace(/^@/, "")}`
                                                 : "Без username"}
@@ -327,7 +329,7 @@ export default function Dashboard() {
                                                     lead.phone,
                                             )}
                                         </p>
-                                        <p className="mt-1 text-xs text-gray-500">
+                                        <p className="mt-1 text-xs text-zinc-400">
                                             Бюджет:{" "}
                                             {displayValue(
                                                 lead.extracted_data?.budget,
@@ -347,14 +349,15 @@ export default function Dashboard() {
                                         </Badge>
                                     </TableCell>
                                     <TableCell className="font-semibold tabular-nums">
+                                        <progress aria-label="Скоринг лида" value={lead.score} max={100} className="mb-2 block h-1 w-16 overflow-hidden rounded bg-zinc-800 accent-orange-500 [&::-webkit-progress-bar]:bg-zinc-800 [&::-webkit-progress-value]:bg-orange-500" />
                                         {lead.score}
-                                        <span className="text-xs font-normal text-gray-400">
+                                        <span className="text-xs font-normal text-zinc-500">
                                             {" "}
                                             / 100
                                         </span>
                                     </TableCell>
                                     <TableCell className="min-w-48 max-w-xs whitespace-normal">
-                                        <p className="line-clamp-2 text-sm text-gray-600">
+                                        <p className="line-clamp-2 text-sm text-zinc-400">
                                             {lead.ai_summary ??
                                                 "AI ещё не подготовил резюме"}
                                         </p>
@@ -372,14 +375,14 @@ export default function Dashboard() {
                                             disabled={saving}
                                         >
                                             <SelectTrigger
-                                                className="w-48 bg-white"
+                                                className="w-48 bg-zinc-900/70"
                                                 aria-label={`Статус лида ${lead.client_name ?? lead.id}`}
                                             >
                                                 <SelectValue>
                                                     {statuses[lead.status]}
                                                 </SelectValue>
                                             </SelectTrigger>
-                                            <SelectContent className="bg-white">
+                                            <SelectContent className="bg-zinc-900/70">
                                                 {Object.entries(statuses).map(
                                                     ([value, label]) => (
                                                         <SelectItem
@@ -401,11 +404,11 @@ export default function Dashboard() {
                                         colSpan={6}
                                         className="px-5 py-16 text-center"
                                     >
-                                        <Inbox className="mx-auto mb-3 h-8 w-8 text-gray-300" />
+                                        <Inbox className="mx-auto mb-3 h-8 w-8 text-zinc-600" />
                                         <p className="font-medium">
                                             Лиды не найдены
                                         </p>
-                                        <p className="mt-1 text-sm text-gray-500">
+                                        <p className="mt-1 text-sm text-zinc-400">
                                             Измените фильтры или дождитесь новых
                                             обращений в Telegram.
                                         </p>
@@ -414,7 +417,7 @@ export default function Dashboard() {
                             )}
                         </TableBody>
                     </Table>
-                    <div className="flex items-center justify-between border-t p-4 text-sm text-gray-500">
+                    <div className="flex items-center justify-between border-t p-4 text-sm text-zinc-400">
                         <span>
                             Страница {leads.current_page} из {leads.last_page}
                         </span>
@@ -461,7 +464,7 @@ export default function Dashboard() {
             >
                 <SheetContent
                     side="right"
-                    className="w-full overflow-y-auto bg-white p-6 sm:max-w-xl"
+                    className="w-full overflow-y-auto bg-zinc-900/70 p-6 sm:max-w-xl"
                 >
                     <SheetHeader className="p-0 pr-8">
                         <SheetTitle className="text-xl font-semibold">
@@ -473,13 +476,13 @@ export default function Dashboard() {
                     </SheetHeader>
                     {selected && (
                         <>
-                            <section className="my-4 rounded-xl border bg-gray-50 p-4">
+                            <section className="my-4 rounded-xl border bg-zinc-800/60 p-4">
                                 <h2 className="font-semibold">
                                     Извлечённые данные
                                 </h2>
                                 {Object.entries(selected.extracted_data ?? {})
                                     .length === 0 ? (
-                                    <p className="mt-2 text-gray-500">
+                                    <p className="mt-2 text-zinc-400">
                                         Данных пока нет
                                     </p>
                                 ) : (
@@ -491,7 +494,7 @@ export default function Dashboard() {
                                                 key={key}
                                                 className="grid grid-cols-2 gap-3"
                                             >
-                                                <dt className="break-words text-gray-500">
+                                                <dt className="break-words text-zinc-400">
                                                     {key}
                                                 </dt>
                                                 <dd className="break-words">
@@ -502,7 +505,7 @@ export default function Dashboard() {
                                     </dl>
                                 )}
                                 {selected.ai_summary && (
-                                    <p className="mt-4 whitespace-pre-wrap border-t pt-3 text-gray-600">
+                                    <p className="mt-4 whitespace-pre-wrap border-t pt-3 text-zinc-400">
                                         {selected.ai_summary}
                                     </p>
                                 )}
@@ -515,9 +518,9 @@ export default function Dashboard() {
                                 {(selected.messages ?? []).map((message) => (
                                     <article
                                         key={message.id}
-                                        className={`max-w-[90%] rounded-2xl p-4 ${message.sender_type === "client" ? "mr-auto bg-gray-100" : "ml-auto bg-indigo-50"}`}
+                                        className={`max-w-[90%] rounded-2xl p-4 ${message.sender_type === "client" ? "mr-auto bg-zinc-950" : "ml-auto bg-orange-500/100/10"}`}
                                     >
-                                        <p className="mb-2 text-xs font-medium text-gray-500">
+                                        <p className="mb-2 text-xs font-medium text-zinc-400">
                                             {message.sender_type === "client"
                                                 ? "Клиент"
                                                 : message.sender_type === "ai"
@@ -529,7 +532,7 @@ export default function Dashboard() {
                                         </p>
                                         <time
                                             dateTime={message.created_at}
-                                            className="mt-2 block text-xs text-gray-400"
+                                            className="mt-2 block text-xs text-zinc-500"
                                         >
                                             {new Date(
                                                 message.created_at,
@@ -538,7 +541,7 @@ export default function Dashboard() {
                                     </article>
                                 ))}
                                 {!selected.messages?.length && (
-                                    <p className="text-gray-500">
+                                    <p className="text-zinc-400">
                                         Сообщений пока нет
                                     </p>
                                 )}
