@@ -90,6 +90,7 @@ export interface TelegramSettings extends Pick<TelegramIntegration, 'bot_usernam
     has_token: boolean;
     webhook_url: string;
 }
+export type DashboardTelegram = Pick<TelegramIntegration, 'bot_username'> & { active: boolean };
 export interface Paginated<T> {
     data: T[];
     current_page: number;

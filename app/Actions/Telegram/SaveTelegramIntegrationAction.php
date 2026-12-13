@@ -34,6 +34,10 @@ final class SaveTelegramIntegrationAction
                 'webhook_secret' => Str::random(48),
             ]);
             $integration->fill(Arr::only($data, ['bot_username', 'manager_chat_id', 'is_active']));
+            if ($integration->exists) {
+                // Prepare pre-migration integrations under the same workspace lock.
+                $integration->prepareWebhookHeaderSecret();
+            }
             if ($token !== null && trim($token) !== '') {
                 $integration->bot_token = $token;
             }

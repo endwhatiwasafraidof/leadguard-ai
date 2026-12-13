@@ -26,6 +26,7 @@ beforeEach(function (): void {
         'manager_chat_id' => '22222',
     ]);
     $this->telegramData = ['bot_token' => $this->token, 'bot_username' => '@company_a_bot', 'manager_chat_id' => '-1001234567890', 'is_active' => true];
+    config(['app.url' => 'https://leadguard.test']);
     URL::forceRootUrl('https://leadguard.test');
     URL::forceScheme('https');
     Http::preventStrayRequests();
@@ -90,9 +91,16 @@ test('Telegram page starts empty even when another workspace has an integration'
 test('saving Telegram generates secret encrypts token and only exposes safe props', function (): void {
     $this->actingAs($this->user)->post('/integrations/telegram', [
         ...$this->telegramData, 'workspace_id' => $this->otherWorkspace->id,
-        'id' => $this->otherIntegration->id, 'webhook_secret' => 'forged-secret',
+        'id' => $this->otherIntegration->id, 'webhook_secret' => 'forged-secret', 'webhook_header_secret' => 'supplied',
     ])->assertRedirect(route('integrations.telegram.index'))->assertSessionHas('success');
     $integration = TelegramIntegration::firstOrFail();
+    $secret = $integration->webhook_header_secret;
+    $ciphertext = $integration->getRawOriginal('webhook_header_secret');
+    expect($secret)->toMatch('/\A[A-Za-z0-9_-]{1,256}\z/')->not->toBe('supplied')
+        ->not->toBe($integration->webhook_secret)->not->toBe($this->otherIntegration->webhook_header_secret)
+        ->and(decrypt($ciphertext, false))->toBe($secret)
+        ->and($integration->toArray())->not->toHaveKey('webhook_header_secret')
+        ->and($integration->toJson())->not->toContain($secret);
     expect($integration->workspace_id)->toBe($this->workspace->id)
         ->and($integration->webhook_secret)->toHaveLength(48)->not->toBe(str_repeat('b', 48))
         ->and($integration->bot_token)->toBe($this->token)
@@ -102,9 +110,10 @@ test('saving Telegram generates secret encrypts token and only exposes safe prop
         ->where('integration.bot_username', 'company_a_bot')->where('integration.manager_chat_id', '-1001234567890')
         ->where('integration.is_active', true)->where('integration.last_webhook_at', null)
         ->where('integration.webhook_url', 'https://leadguard.test/api/webhooks/telegram/'.$integration->webhook_secret)
-        ->missing('integration.bot_token')->missing('integration.webhook_secret')
+        ->missing('integration.bot_token')->missing('integration.webhook_secret')->missing('integration.webhook_header_secret')
         ->where('flash.success', 'Настройки Telegram-бота сохранены.'));
-    $response->assertDontSee($this->token)->assertDontSee($integration->getRawOriginal('bot_token'))->assertDontSee($this->otherToken);
+    $response->assertDontSee($this->token)->assertDontSee($integration->getRawOriginal('bot_token'))->assertDontSee($this->otherToken)
+        ->assertDontSee($secret)->assertDontSee($ciphertext);
     Http::assertNothingSent();
 });
 
@@ -112,6 +121,7 @@ test('blank or omitted token keeps old token and secret without creating duplica
     $this->actingAs($this->user)->post('/integrations/telegram', $this->telegramData);
     $integration = TelegramIntegration::firstOrFail();
     $secret = $integration->webhook_secret;
+    $headerSecret = $integration->webhook_header_secret;
     $data = ['bot_username' => 'updated_bot', 'manager_chat_id' => null, 'is_active' => false];
     if (! $omitToken) {
         $data['bot_token'] = '   ';
@@ -119,6 +129,7 @@ test('blank or omitted token keeps old token and secret without creating duplica
     $this->post('/integrations/telegram', $data)->assertSessionHasNoErrors();
     $integration->refresh();
     expect($integration->bot_token)->toBe($this->token)->and($integration->webhook_secret)->toBe($secret)
+        ->and($integration->webhook_header_secret)->toBe($headerSecret)
         ->and($integration->bot_username)->toBe('updated_bot')->and($integration->manager_chat_id)->toBeNull()
         ->and($integration->is_active)->toBeFalse();
     $this->assertDatabaseCount('telegram_integrations', 2);
@@ -135,8 +146,8 @@ test('new token replaces stored token without returning it', function (): void {
 test('first token is required and token is excluded from flashed validation input', function (): void {
     $this->actingAs($this->user)->from('/integrations/telegram')->post('/integrations/telegram', [...$this->telegramData, 'bot_token' => ''])
         ->assertSessionHasErrors('bot_token');
-    $this->post('/integrations/telegram', [...$this->telegramData, 'bot_username' => 'invalid username'])
-        ->assertSessionHasErrors('bot_username')->assertSessionMissing('_old_input.bot_token');
+    $this->post('/integrations/telegram', [...$this->telegramData, 'bot_username' => 'invalid username', 'webhook_header_secret' => 'supplied'])
+        ->assertSessionHasErrors('bot_username')->assertSessionMissing('_old_input.bot_token')->assertSessionMissing('_old_input.webhook_header_secret');
     $this->post('/integrations/telegram', [...$this->telegramData, 'bot_token' => '123:token/extra-path', 'manager_chat_id' => 'username'])
         ->assertSessionHasErrors(['bot_token', 'manager_chat_id'])->assertSessionMissing('_old_input.bot_token');
     $this->assertDatabaseCount('telegram_integrations', 1);
@@ -146,16 +157,39 @@ test('first token is required and token is excluded from flashed validation inpu
 test('webhook registration sends only current workspace credentials and configured URL', function (): void {
     $this->actingAs($this->user)->post('/integrations/telegram', $this->telegramData);
     $integration = TelegramIntegration::firstOrFail();
-    Http::fake(['api.telegram.org/*' => Http::response(['ok' => true, 'result' => true])]);
+    $endpoint = 'https://api.telegram.org/bot'.$this->token.'/setWebhook';
+    Http::fake([$endpoint => Http::response(['ok' => true, 'result' => true])]);
+    URL::forceRootUrl('https://different-host.test');
     $this->post('/integrations/telegram/register-webhook', ['workspace_id' => $this->otherWorkspace->id])
         ->assertRedirect(route('integrations.telegram.index'))->assertSessionHas('success', 'Webhook успешно привязан в Telegram.');
-    Http::assertSent(fn (ClientRequest $request): bool => $request->method() === 'POST'
-        && $request->url() === 'https://api.telegram.org/bot'.$this->token.'/setWebhook'
-        && $request['url'] === 'https://leadguard.test/api/webhooks/telegram/'.$integration->webhook_secret
-        && $request['secret_token'] === $integration->webhook_secret);
-    Http::assertSentCount(1);
+    $this->post('/integrations/telegram/register-webhook')->assertSessionHas('success');
+    Http::assertSentCount(2);
+    foreach (Http::recorded() as [$request]) {
+        expect($request->method())->toBe('POST')->and($request->url())->toBe($endpoint)
+            ->and($request['url'])->toBe('https://leadguard.test/api/webhooks/telegram/'.$integration->webhook_secret)
+            ->and($request['secret_token'])->toBe($integration->webhook_header_secret)->not->toBe($integration->webhook_secret);
+    }
     // Registering a webhook is not an incoming Telegram update.
     expect($integration->fresh()->last_webhook_at)->toBeNull();
+});
+
+test('legacy integration keeps its credentials and URL when prepared for registration', function (): void {
+    $this->actingAs($this->user)->post('/integrations/telegram', $this->telegramData);
+    $integration = TelegramIntegration::firstOrFail();
+    $integration->webhook_header_secret = null;
+    $integration->save();
+
+    $this->post('/integrations/telegram/register-webhook')->assertSessionHas('error');
+    Http::assertNothingSent();
+    $this->post('/integrations/telegram', [...$this->telegramData, 'bot_token' => ''])->assertSessionHasNoErrors();
+    $prepared = $integration->fresh();
+    expect($prepared->webhook_header_secret)->toBeString()->not->toBeEmpty()
+        ->and($prepared->webhook_secret)->toBe($integration->webhook_secret)
+        ->and($prepared->bot_token)->toBe($this->token);
+    $endpoint = 'https://api.telegram.org/bot'.$this->token.'/setWebhook';
+    Http::fake([$endpoint => Http::response(['ok' => true, 'result' => true])]);
+    $this->post('/integrations/telegram/register-webhook')->assertSessionHas('success');
+    Http::assertSent(fn (ClientRequest $request): bool => $request['secret_token'] === $prepared->webhook_header_secret);
 });
 
 test('Telegram API failure is sanitized and shown as flash error', function (int $status, array $body): void {
@@ -185,6 +219,7 @@ test('webhook registration requires saved active integration and HTTPS URL', fun
     $this->post('/integrations/telegram/register-webhook')->assertSessionHas('error');
     $this->post('/integrations/telegram', $this->telegramData);
     URL::forceRootUrl('http://leadguard.test');
+    config(['app.url' => 'http://leadguard.test']);
     URL::forceScheme('http');
     $this->post('/integrations/telegram/register-webhook')->assertSessionHas('error');
     Http::assertNothingSent();

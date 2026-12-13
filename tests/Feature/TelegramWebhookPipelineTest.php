@@ -16,6 +16,7 @@ use App\Services\Telegram\TelegramBotService;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
@@ -37,6 +38,8 @@ beforeEach(function (): void {
     ]];
     Http::preventStrayRequests();
     config(['services.telegram.queue_connection' => 'redis']);
+    $this->webhookUrl = '/api/webhooks/telegram/'.$this->integration->webhook_secret;
+    $this->webhookHeaders = ['X-Telegram-Bot-Api-Secret-Token' => $this->integration->webhook_header_secret];
     Http::fake(['api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['message_id' => 1]])]);
 });
 
@@ -52,9 +55,22 @@ test('unknown and inactive webhook secrets return 404 without dispatch', functio
 test('valid webhook only queues payload on Redis even if default queue is sync', function (): void {
     Queue::fake();
     config(['queue.default' => 'sync']);
-    $this->postJson('/api/webhooks/telegram/'.$this->integration->webhook_secret, $this->payload)
+    $incoming = $this->payload;
+    $incoming['workspace_id'] = $incoming['integration_id'] = 9999;
+    $incoming['message']['chat'] = ['id' => -4_503_599_627_370_495, 'type' => 'supergroup'];
+    $incoming['message']['from']['id'] = 4_503_599_627_370_495;
+    $incoming['message']['from']['language_code'] = 'ru';
+    $incoming['message']['text'] = '  '.str_repeat('🌍', 4092).'  ';
+    $this->postJson('/api/webhooks/telegram/'.$this->integration->webhook_secret, $incoming, [
+        'X-Telegram-Bot-Api-Secret-Token' => $this->integration->webhook_header_secret,
+    ])
         ->assertOk()->assertExactJson(['ok' => true]);
-    Queue::assertPushed(ProcessTelegramUpdateJob::class, fn (ProcessTelegramUpdateJob $job): bool => $job->integrationId === $this->integration->id && $job->payload === $this->payload && $job->connection === 'redis');
+    Queue::assertPushed(ProcessTelegramUpdateJob::class, fn (ProcessTelegramUpdateJob $job): bool =>
+        $job->integrationId === $this->integration->id && $job->connection === 'redis' && $job->payload === ['message' => [
+            'message_id' => 10, 'chat' => ['id' => -4_503_599_627_370_495],
+            'from' => ['first_name' => 'Иван', 'is_bot' => false, 'last_name' => 'Иванов', 'username' => 'ivan'],
+            'text' => $incoming['message']['text'],
+        ]]);
     Http::assertNothingSent();
     $this->assertDatabaseCount('leads', 0);
 });
@@ -62,7 +78,9 @@ test('valid webhook only queues payload on Redis even if default queue is sync',
 test('Telegram queue connection can be configured independently', function (): void {
     Queue::fake();
     config(['services.telegram.queue_connection' => 'database', 'queue.default' => 'redis']);
-    $this->postJson('/api/webhooks/telegram/'.$this->integration->webhook_secret, $this->payload)->assertOk();
+    $this->postJson('/api/webhooks/telegram/'.$this->integration->webhook_secret, $this->payload, [
+        'X-Telegram-Bot-Api-Secret-Token' => $this->integration->webhook_header_secret,
+    ])->assertOk();
     Queue::assertPushed(ProcessTelegramUpdateJob::class, fn (ProcessTelegramUpdateJob $job): bool => $job->connection === 'database');
 });
 
@@ -71,11 +89,168 @@ test('Telegram queue falls back to default connection', function (): void {
     expect((new ProcessTelegramUpdateJob($this->integration->id, $this->payload))->connection)->toBe('database');
 });
 
-test('incorrect optional Telegram secret header is rejected', function (): void {
+test('unauthenticated Telegram updates have no side effects', function (string $scenario): void {
     Queue::fake();
-    $this->withHeader('X-Telegram-Bot-Api-Secret-Token', 'wrong')
-        ->postJson('/api/webhooks/telegram/'.$this->integration->webhook_secret, $this->payload)->assertForbidden();
+    $other = Workspace::create(['name' => 'Company B', 'slug' => 'company-b']);
+    $otherIntegration = TelegramIntegration::create([
+        'workspace_id' => $other->id, 'bot_token' => '987:test', 'webhook_secret' => str_repeat('b', 48),
+    ]);
+    $valid = $this->integration->webhook_header_secret;
+    if ($scenario === 'legacy') {
+        $this->integration->webhook_header_secret = null;
+        $this->integration->save();
+    }
+
+    $header = match ($scenario) {
+        'absent' => null,
+        'empty' => '',
+        'wrong' => 'incorrect',
+        'URL identifier' => $this->integration->webhook_secret,
+        'other workspace' => $otherIntegration->webhook_header_secret,
+        'duplicate' => [$valid, $valid],
+        'legacy' => $valid,
+    };
+    $headers = $header === null ? [] : ['X-Telegram-Bot-Api-Secret-Token' => $header];
+    $this->postJson('/api/webhooks/telegram/'.$this->integration->webhook_secret, $this->payload, $headers)
+        ->assertForbidden()->assertExactJson(['ok' => false]);
     Queue::assertNothingPushed();
+    Http::assertNothingSent();
+    $this->assertDatabaseCount('leads', 0);
+    $this->assertDatabaseCount('messages', 0);
+    expect($this->subscription->fresh()->leads_used)->toBe(0)
+        ->and($this->integration->fresh()->last_webhook_at)->toBeNull()
+        ->and($this->integration->fresh()->webhook_header_secret)->toBe($scenario === 'legacy' ? null : $valid);
+})->with(['absent', 'empty', 'wrong', 'URL identifier', 'other workspace', 'duplicate', 'legacy']);
+
+test('raw body errors have bounded opaque responses and never enqueue', function (string $body, string $mime, int $status): void {
+    Queue::fake();
+    $this->call('POST', $this->webhookUrl, [], [], [], [
+        'CONTENT_TYPE' => $mime, 'HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN' => $this->integration->webhook_header_secret,
+    ], $body)->assertStatus($status)->assertExactJson(['ok' => false]);
+    Queue::assertNothingPushed();
+    Http::assertNothingSent();
+    $this->assertDatabaseCount('leads', 0);
+    $this->assertDatabaseCount('messages', 0);
+    expect($this->integration->fresh()->last_webhook_at)->toBeNull()->and($this->subscription->fresh()->leads_used)->toBe(0);
+})->with([
+    'MIME' => ['{}', 'text/json', 415],
+    'broken JSON' => ['{"message":"private",', 'application/json', 400],
+    'invalid UTF-8' => ["{\"update_id\":1,\"callback_query\":{\"data\":\"\xff\"}}", 'application/json', 400],
+    'too deep' => ['{"update_id":1,"callback_query":{"id":"x"},"extra":'.str_repeat('[', 33).'1'.str_repeat(']', 33).'}', 'application/json', 400],
+    'top-level list' => ['[{"update_id":1}]', 'application/json', 400],
+    'top-level scalar' => ['true', 'application/json', 400],
+    'empty envelope' => ['{}', 'application/json', 400],
+    'missing update type' => ['{"update_id":1}', 'application/json', 400],
+    'malformed callback envelope' => ['{"update_id":1,"callback_query":[]}', 'application/json', 400],
+]);
+
+test('size guard uses actual bytes and runs before authentication', function (?string $declared): void {
+    Queue::fake();
+    config(['services.telegram.max_body_bytes' => 80]);
+    $server = ['CONTENT_TYPE' => 'application/json'];
+    if ($declared !== null) {
+        $server['CONTENT_LENGTH'] = $declared;
+    }
+    $this->call('POST', $this->webhookUrl, [], [], [], $server, str_repeat('я', 41))
+        ->assertStatus(413)->assertExactJson(['ok' => false]);
+    Queue::assertNothingPushed();
+    Http::assertNothingSent();
+})->with([[null], ['1']]);
+
+test('malformed text messages are rejected before the queue', function (string $key, mixed $value): void {
+    Queue::fake();
+    $update = $this->payload;
+    data_set($update, $key, $value);
+    $this->postJson($this->webhookUrl, $update, $this->webhookHeaders)->assertBadRequest()->assertExactJson(['ok' => false]);
+    Queue::assertNothingPushed();
+    $this->assertDatabaseCount('leads', 0);
+    $this->assertDatabaseCount('messages', 0);
+    expect($this->subscription->fresh()->leads_used)->toBe(0);
+    Http::assertNothingSent();
+})->with([
+    ['update_id', '100'], ['update_id', -1], ['message', []], ['message.message_id', null],
+    ['message.chat', 'private'], ['message.chat.id', '123'], ['message.chat.id', 4_503_599_627_370_496],
+    ['message.from', null], ['message.from.id', 1.5], ['message.from.is_bot', 'false'],
+    ['message.from.first_name', null], ['message.from.last_name', str_repeat('я', 255)],
+    ['message.from.username', str_repeat('x', 256)], ['message.text', ['text']],
+    ['message.text', str_repeat('🌍', 4097)], ['message.text', " \t"],
+]);
+
+test('unsupported updates and bot messages are acknowledged without qualification', function (string $kind): void {
+    Queue::fake();
+    $update = $this->payload;
+    switch ($kind) {
+        case 'callback':
+            $update['callback_query'] = ['id' => 'x', 'from' => $update['message']['from'], 'chat_instance' => 'c', 'data' => 'open'];
+            unset($update['message']);
+            break;
+        case 'photo':
+            unset($update['message']['text']);
+            $update['message']['photo'] = [['file_id' => 'x', 'file_unique_id' => 'y', 'width' => 100, 'height' => 100]];
+            break;
+        case 'bot':
+            $update['message']['from']['is_bot'] = true;
+            break;
+        case 'scheduled':
+            $update['message']['message_id'] = 0;
+            break;
+    }
+    $this->postJson($this->webhookUrl, $update, $this->webhookHeaders)->assertOk()->assertExactJson(['ok' => true]);
+    Queue::assertNothingPushed();
+    Http::assertNothingSent();
+    $this->assertDatabaseCount('leads', 0);
+    $this->assertDatabaseCount('messages', 0);
+    expect($this->subscription->fresh()->leads_used)->toBe(0);
+})->with(['callback', 'photo', 'bot', 'scheduled']);
+
+test('integration and chat limits recover independently using the cache clock', function (bool $limitChat): void {
+    $this->freezeSecond();
+    Queue::fake();
+    config(['services.telegram.integration_per_minute' => $limitChat ? 10 : 1, 'services.telegram.chat_per_minute' => 1]);
+    $this->call('POST', $this->webhookUrl, [], [], [], ['CONTENT_TYPE' => 'application/json'], '{private')
+        ->assertForbidden()->assertExactJson(['ok' => false]);
+    $this->postJson($this->webhookUrl, $this->payload, ['X-Telegram-Bot-Api-Secret-Token' => 'wrong'])
+        ->assertForbidden();
+    $update = $this->payload;
+    $this->postJson($this->webhookUrl, $update, $this->webhookHeaders)->assertOk();
+    if (! $limitChat) {
+        $update['message']['chat']['id']++;
+    }
+    $this->travel(15)->seconds();
+    $this->postJson($this->webhookUrl, $update, $this->webhookHeaders)->assertTooManyRequests()->assertHeader('Retry-After', '45');
+    Queue::assertPushed(ProcessTelegramUpdateJob::class, 1);
+    if ($limitChat) {
+        $newChat = $update;
+        $newChat['message']['chat']['id']++;
+        $this->postJson($this->webhookUrl, $newChat, $this->webhookHeaders)->assertOk();
+    }
+    $other = Workspace::create(['name' => 'B', 'slug' => 'b']);
+    $integration = TelegramIntegration::create([
+        'workspace_id' => $other->id, 'bot_token' => '999:test', 'webhook_secret' => str_repeat('b', 48), 'is_active' => true,
+    ]);
+    $this->postJson('/api/webhooks/telegram/'.$integration->webhook_secret, $update, [
+        'X-Telegram-Bot-Api-Secret-Token' => $integration->webhook_header_secret,
+    ])->assertOk();
+    $this->travel(46)->seconds();
+    $this->postJson($this->webhookUrl, $update, $this->webhookHeaders)->assertOk();
+    Queue::assertPushed(ProcessTelegramUpdateJob::class, $limitChat ? 4 : 3);
+    Http::assertNothingSent();
+    $this->assertDatabaseCount('leads', 0);
+    $this->assertDatabaseCount('messages', 0);
+    expect($this->subscription->fresh()->leads_used)->toBe(0);
+})->with(['per chat' => true, 'per integration' => false]);
+
+test('a queue failure is opaque and the same delivery can be retried', function (): void {
+    Queue::fake();
+    $dispatcher = Bus::getFacadeRoot();
+    Bus::shouldReceive('dispatch')->once()->andThrow(new RuntimeException('internal queue error'));
+    $this->postJson($this->webhookUrl, $this->payload, $this->webhookHeaders)
+        ->assertServiceUnavailable()->assertExactJson(['ok' => false]);
+    Queue::assertNothingPushed();
+    Bus::swap($dispatcher);
+    $this->postJson($this->webhookUrl, $this->payload, $this->webhookHeaders)->assertOk();
+    Queue::assertPushed(ProcessTelegramUpdateJob::class, 1);
+    Http::assertNothingSent();
 });
 
 test('job qualifies hot lead with demo analyzer accounts quota and notifies owner', function (): void {

@@ -41,8 +41,7 @@ final class GetDashboardLeadsAction
             'telegram' => $user->isOwner() ? (function () use ($user): array {
                 $integration = app(GetTelegramIntegrationAction::class)->execute($user);
 
-                return ['active' => $integration?->is_active ?? false, 'bot_username' => $integration?->bot_username,
-                    'webhook_url' => $integration ? '/api/webhooks/telegram/'.$integration->webhook_secret : null];
+                return ['active' => $integration?->is_active ?? false, 'bot_username' => $integration?->bot_username];
             })() : null,
             'metrics' => [
                 'total_leads' => (int) $metrics->total_leads,

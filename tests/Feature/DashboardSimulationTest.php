@@ -20,8 +20,7 @@ beforeEach(function (): void {
     TelegramIntegration::create(['workspace_id' => $this->otherWorkspace->id, 'bot_token' => '456:private', 'webhook_secret' => str_repeat('b', 48), 'is_active' => true]);
     $this->subscription = Subscription::create(['workspace_id' => $this->workspace->id, 'plan' => 'free', 'status' => 'active', 'starts_at' => now()->subDay(), 'ends_at' => now()->addDays(30), 'leads_limit' => 50, 'leads_used' => 0]);
     Queue::fake();
-    Http::fake();
-    Http::preventStrayRequests();
+    Http::fake(['api.telegram.org/*' => Http::response(['ok' => true])]);
 });
 
 test('owner can synchronously qualify a simulated lead without queue or Telegram sends', function (): void {
@@ -38,7 +37,10 @@ test('owner can synchronously qualify a simulated lead without queue or Telegram
     expect($outgoing->ai_metadata['simulation'])->toBeTrue()->and($outgoing->ai_metadata['delivered'])->toBeFalse();
     Http::assertNothingSent();
     Queue::assertNothingPushed();
-    $this->get('/dashboard')->assertInertia(fn (Assert $page): Assert => $page->where('telegram.webhook_url', '/api/webhooks/telegram/'.str_repeat('a', 48)));
+    $this->get('/dashboard')->assertDontSee($this->integration->webhook_header_secret)
+        ->assertDontSee($this->integration->webhook_secret)
+        ->assertInertia(fn (Assert $page): Assert => $page->has('telegram', 2)->where('telegram.active', true)
+            ->missing('telegram.webhook_url')->missing('telegram.webhook_header_secret'));
 });
 
 test('simulation rejects absent inactive integration and exhausted quota', function (): void {

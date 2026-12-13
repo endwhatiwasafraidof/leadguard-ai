@@ -45,6 +45,10 @@ return [
 
     'telegram' => [
         'queue_connection' => env('TELEGRAM_QUEUE_CONNECTION', config('queue.default')),
+        'max_body_bytes' => (int) env('TELEGRAM_WEBHOOK_MAX_BYTES', 65536),
+        'integration_per_minute' => (int) env('TELEGRAM_WEBHOOK_INTEGRATION_PER_MINUTE', 240),
+        'chat_per_minute' => (int) env('TELEGRAM_WEBHOOK_CHAT_PER_MINUTE', 20),
+        'limiter_store' => env('TELEGRAM_WEBHOOK_LIMITER_STORE', 'redis'),
     ],
     'billing' => [
         'driver' => env('BILLING_DRIVER', 'demo'),

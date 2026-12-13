@@ -23,7 +23,7 @@ final class GetTelegramSettingsAction
             'manager_chat_id' => $integration->manager_chat_id,
             'is_active' => $integration->is_active,
             'last_webhook_at' => $integration->last_webhook_at?->toIso8601String(),
-            'webhook_url' => url('/api/webhooks/telegram/'.$integration->webhook_secret),
+            'webhook_url' => $integration->webhookUrl(),
         ];
     }
 }

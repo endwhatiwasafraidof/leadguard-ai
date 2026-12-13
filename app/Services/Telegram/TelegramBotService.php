@@ -16,17 +16,15 @@ final class TelegramBotService
     }
 
     /** @return array<string, mixed> */
-    public function setWebhook(#[\SensitiveParameter] string $botToken, string $webhookUrl): array
+    public function setWebhook(#[\SensitiveParameter] string $botToken, string $webhookUrl, #[\SensitiveParameter] string $headerSecret): array
     {
-        $secret = basename((string) parse_url($webhookUrl, PHP_URL_PATH));
-
-        return $this->request($botToken, 'setWebhook', ['url' => $webhookUrl, 'secret_token' => $secret]);
+        return $this->request($botToken, 'setWebhook', ['url' => $webhookUrl, 'secret_token' => $headerSecret]);
     }
 
     /** @param array<string, string> $data
      * @return array<string, mixed>
      */
-    private function request(#[\SensitiveParameter] string $token, string $method, array $data): array
+    private function request(#[\SensitiveParameter] string $token, string $method, #[\SensitiveParameter] array $data): array
     {
         try {
             $response = Http::asJson()->connectTimeout(5)->timeout(10)->withOptions(['allow_redirects' => false])

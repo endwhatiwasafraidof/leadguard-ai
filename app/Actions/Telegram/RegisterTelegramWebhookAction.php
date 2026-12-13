@@ -20,12 +20,17 @@ final class RegisterTelegramWebhookAction
             return ['success' => false, 'message' => 'Включите интеграцию перед привязкой webhook.'];
         }
 
-        $webhookUrl = url('/api/webhooks/telegram/'.$integration->webhook_secret);
+        $secret = $integration->webhook_header_secret;
+        if (! is_string($secret) || $secret === '') {
+            return ['success' => false, 'message' => 'Сохраните настройки Telegram-бота, затем повторите привязку webhook.'];
+        }
+
+        $webhookUrl = $integration->webhookUrl();
         if (parse_url($webhookUrl, PHP_URL_SCHEME) !== 'https') {
             return ['success' => false, 'message' => 'Для Telegram нужен публичный HTTPS URL. Настройте адрес приложения и повторите попытку.'];
         }
 
-        $response = app(TelegramBotService::class)->setWebhook($integration->bot_token, $webhookUrl);
+        $response = app(TelegramBotService::class)->setWebhook($integration->bot_token, $webhookUrl, $secret);
         if (($response['ok'] ?? false) === true && ($response['result'] ?? false) === true) {
             return ['success' => true, 'message' => 'Webhook успешно привязан в Telegram.'];
         }
