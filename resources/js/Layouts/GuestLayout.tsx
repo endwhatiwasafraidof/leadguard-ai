@@ -1,10 +1,10 @@
 import { ApplicationLogo } from '@/Components/ApplicationLogo';
+import { CopperWave } from '@/Components/CopperWave';
 import { Head, Link } from '@inertiajs/react';
 import { ArrowLeft, CheckCheck, Send } from 'lucide-react';
-import { useId, type PropsWithChildren, type ReactNode } from 'react';
+import type { PropsWithChildren, ReactNode } from 'react';
 
 function Example() {
-    const gradient = useId();
     return (
         <aside aria-label="Демонстрационный пример" className="hidden max-w-[31rem] @min-[64rem]:block">
             <p className="flex items-center gap-2 text-sm text-ash">
@@ -26,28 +26,7 @@ function Example() {
                 </div>
             </div>
 
-            <svg aria-hidden className="mt-3 h-24 w-full" viewBox="0 0 480 96" preserveAspectRatio="none" fill="none">
-                <defs>
-                    <linearGradient id={gradient}>
-                        <stop stopColor="#ff985d" stopOpacity=".02" />
-                        <stop offset=".28" stopColor="#ff985d" />
-                        <stop offset=".55" stopColor="#ffd1a4" />
-                        <stop offset=".8" stopColor="#fb813f" />
-                        <stop offset="1" stopColor="#ff985d" stopOpacity=".02" />
-                    </linearGradient>
-                </defs>
-                {Array.from({ length: 25 }, (_, i) => (
-                    <path key={i} stroke={`url(#${gradient})`} strokeWidth=".95" opacity=".7"
-                        d={`M0 ${31 + i} Q60 ${70 - i * 2.2} 120 44 C190 ${-45 + i * 5} 278 ${135 - i * 6} 360 44 Q425 ${12 + i * 3} 480 ${56 - i}`} />
-                ))}
-                {[120, 360].map(x => (
-                    <g key={x}>
-                        <path d={`M${x} 44V96`} stroke="#ff985d" strokeDasharray="2 4" opacity=".55" />
-                        <circle cx={x} cy="44" r="7" stroke="#ff985d" fill="#121211" />
-                        <circle cx={x} cy="44" r="3" fill="#ff985d" />
-                    </g>
-                ))}
-            </svg>
+            <CopperWave mode="guest" />
             <dl className="mt-1 grid grid-cols-2 text-center">
                 <div><dt className="text-sm text-ash">Телефон</dt><dd className="mt-1 font-medium">+7 ••• •••-••-••</dd></div>
                 <div><dt className="text-sm text-ash">Бюджет</dt><dd className="mt-1 font-medium tabular-nums">90 000 ₽</dd></div>

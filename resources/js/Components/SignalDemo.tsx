@@ -1,10 +1,12 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { CopperWave } from '@/Components/CopperWave';
 import { Bot, Check, Play, RotateCcw, Send } from 'lucide-react';
 import { Button } from '@/Components/ui/button';
 import { Initials, LeadSignal } from '@/Components/LeadSignal';
 import type { LeadTemperature } from '@/types/models';
 
 type Scenario = {
+    wave: 'landing' | 'bot' | 'spam';
     title: string;
     name: string;
     message: string;
@@ -17,63 +19,27 @@ type Scenario = {
 
 const examples: Scenario[] = [
     {
-        title: 'Лендинг', name: 'Дмитрий Соколов',
+        wave: 'landing', title: 'Лендинг', name: 'Дмитрий Соколов',
         message: 'Нужен лендинг для строительной компании. Бюджет 90 000 ₽, запуск через 3 недели. Телефон +7 913 555-34-12.',
         facts: ['Лендинг', '90 000 ₽', '3 недели'],
         reply: 'Лендинг стоит от 65 000 ₽. Передаю ваш номер и пожелания менеджеру.',
         score: 92, temperature: 'hot', outcome: 'Передан менеджеру',
     },
     {
-        title: 'Telegram-бот', name: 'Елена Морозова',
+        wave: 'bot', title: 'Telegram-бот', name: 'Елена Морозова',
         message: 'Делаете ботов для записи на консультации? Бюджет около 60 000 ₽. Пока сравниваем варианты.',
         facts: ['Бот для записи', '60 000 ₽', 'Не указан'],
         reply: 'Да, делаем ботов от 45 000 ₽. Когда хотите запустить запись?',
         score: 54, temperature: 'warm', outcome: 'Уточняем задачу',
     },
     {
-        title: 'Рассылка', name: 'Рекламная рассылка',
+        wave: 'spam', title: 'Рассылка', name: 'Рекламная рассылка',
         message: 'Раскрутка каналов! Быстрый заработок без вложений, тысячи подписчиков за один день. Пишите в личку!',
         facts: ['Реклама', 'Не указан', 'Не указан'],
         reply: 'Здесь принимают заявки на разработку сайтов и ботов. Спасибо за обращение!',
         score: 5, temperature: 'spam', outcome: 'Без уведомления',
     },
 ];
-
-// Each crossing marks the next fact in the local analysis.
-function SignalTrace({ phase, variant }: { phase: number; variant: number }) {
-    const id = useId();
-    const amplitude = [0.85, 0.68, 0.4][variant];
-    return (
-        <svg aria-hidden className="block h-24 w-full sm:h-28" viewBox="0 0 600 120" preserveAspectRatio="none">
-            <defs>
-                <linearGradient id={id}>
-                    <stop stopColor="#ff864b" stopOpacity=".08" />
-                    <stop offset=".23" stopColor="#ff8745" />
-                    <stop offset=".52" stopColor="#ffc28e" />
-                    <stop offset=".78" stopColor="#ff7138" />
-                    <stop offset="1" stopColor="#ff8d4c" stopOpacity=".06" />
-                </linearGradient>
-            </defs>
-            {Array.from({ length: 41 }, (_, i) => <path key={i} d={`M${i * 15} 5v110`} stroke="#fff" strokeDasharray="1 7" opacity=".14" />)}
-            {Array.from({ length: 30 }, (_, i) => {
-                const t = i / 29;
-                const wave = (v: number) => 60 + v * amplitude;
-                return <path key={i} fill="none" stroke={`url(#${id})`} strokeWidth=".95" opacity={0.38 + t * 0.45}
-                    d={`M0 ${wave(14 - 34*t)} Q60 ${wave(38*t - 18)} 100 60
-                        C160 ${wave(40 - 140*t)} 185 ${wave(-72 + 195*t)} 300 60
-                        C365 ${wave(40 - 170*t)} 410 ${wave(112 - 172*t)} 500 60
-                        Q555 ${wave(54*t - 25)} 600 ${wave(6 - 20*t)}`} />;
-            })}
-            {[100, 300, 500].map((x, i) => (
-                <g key={x}>
-                    <path d={`M${x} 60v60`} stroke="#f39660" strokeDasharray="2 4" opacity=".5" />
-                    <circle cx={x} cy="60" r="8" fill="#211e1a" stroke="#f79961" />
-                    <circle cx={x} cy="60" r={phase > i ? 5 : 2.5} fill={phase > i ? '#ff985d' : '#ffe4cf'} />
-                </g>
-            ))}
-        </svg>
-    );
-}
 
 export function SignalDemo() {
     const [index, setIndex] = useState(0);
@@ -118,7 +84,7 @@ export function SignalDemo() {
                     <p className="mt-1.5 min-h-[6.875rem] text-sm leading-[1.375rem] text-[#dedbd6] sm:min-h-[4.125rem] lg:min-h-[5.5rem] xl:min-h-[4.125rem]">{scenario.message}</p>
                 </div>
             </div>
-            <SignalTrace phase={phase} variant={index} />
+            <CopperWave mode={scenario.wave} phase={phase} running={running} />
             <dl className="grid grid-cols-3 text-center">
                 {['Запрос', 'Бюджет', 'Срок'].map((label, i) => (
                     <div key={label}>
