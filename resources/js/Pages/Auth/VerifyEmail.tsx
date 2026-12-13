@@ -1,46 +1,33 @@
-import PrimaryButton from '@/Components/PrimaryButton';
-import GuestLayout from '@/Layouts/GuestLayout';
-import { Head, Link, useForm } from '@inertiajs/react';
-import { FormEventHandler } from 'react';
+import { AuthNotice, AuthSubmit } from '@/Components/AuthFields';
+import { GuestLayout } from '@/Layouts/GuestLayout';
+import { useForm } from '@inertiajs/react';
+import { LogOut } from 'lucide-react';
+import type { FormEvent } from 'react';
 
-export default function VerifyEmail({ status }: { status?: string }) {
-    const { post, processing } = useForm({});
+export default function VerifyEmail({ status }: { status?: string | null }) {
+    const resend = useForm({});
+    const logout = useForm({});
+    const busy = resend.processing || logout.processing;
 
-    const submit: FormEventHandler = (e) => {
-        e.preventDefault();
-
-        post(route('verification.send'));
-    };
+    function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        if (!busy) resend.post(route('verification.send'));
+    }
 
     return (
-        <GuestLayout>
-            <Head title="Подтверждение почты" />
-
-            <div className="mb-4 text-sm text-zinc-400">
-                Подтвердите электронную почту по ссылке в письме. Если письмо не пришло, отправьте его повторно.
-            </div>
-
-            {status === 'verification-link-sent' && (
-                <div className="mb-4 text-sm font-medium text-green-600">
-                    Новая ссылка отправлена на почту, указанную при регистрации.
-                </div>
-            )}
-
-            <form onSubmit={submit}>
-                <div className="mt-4 flex items-center justify-between">
-                    <PrimaryButton disabled={processing}>
-                        Отправить письмо повторно
-                    </PrimaryButton>
-
-                    <Link
-                        href={route('logout')}
-                        method="post"
-                        as="button"
-                        className="rounded-md text-sm text-zinc-400 underline hover:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-2 ring-offset-zinc-950"
-                    >
-                        Выйти
-                    </Link>
-                </div>
+        <GuestLayout title="Подтвердите почту"
+            description="Откройте письмо и перейдите по ссылке подтверждения. Если письма нет, проверьте папку «Спам» или запросите новую ссылку."
+            footer={
+                <button type="button" disabled={busy} onClick={() => logout.post(route('logout'))}
+                    className="inline-flex min-h-9 items-center gap-2 rounded font-medium hover:text-white disabled:opacity-50">
+                    <LogOut aria-hidden className="size-4" />{logout.processing ? 'Выходим…' : 'Выйти'}
+                </button>
+            }>
+            {status === 'verification-link-sent' && <AuthNotice message="Запрос на повторную отправку принят. Проверьте почту, указанную при регистрации." />}
+            <form method="post" onSubmit={submit}>
+                <fieldset disabled={logout.processing} className="min-w-0">
+                    <AuthSubmit label="Отправить письмо повторно" pending="Запрашиваем письмо…" processing={resend.processing} />
+                </fieldset>
             </form>
         </GuestLayout>
     );

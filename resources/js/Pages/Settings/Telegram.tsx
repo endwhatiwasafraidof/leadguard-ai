@@ -50,7 +50,7 @@ export default function Telegram({ integration }: { integration: TelegramSetting
             <Head title="Telegram-бот" />
             <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
                 <header><div className="flex items-center gap-3"><Bot className="h-7 w-7 text-orange-400" /><h1 className="text-3xl font-semibold tracking-tight">Telegram-бот</h1></div><p className="mt-2 text-sm text-zinc-400">Подключите бота компании и настройте получателя уведомлений о лидах.</p></header>
-                <Card className="gap-5 border bg-zinc-900/70 p-6 shadow-sm">
+                <Card className="gap-5 border bg-zinc-900/70 p-6 shadow-xs">
                     <CardHeader className="p-0"><CardTitle className="text-lg font-semibold">Настройки подключения</CardTitle></CardHeader>
                     <CardContent className="p-0">
                         <form onSubmit={save} className="space-y-5">
@@ -62,7 +62,7 @@ export default function Telegram({ integration }: { integration: TelegramSetting
                         </form>
                     </CardContent>
                 </Card>
-                <Card className="gap-5 border bg-zinc-900/70 p-6 shadow-sm">
+                <Card className="gap-5 border bg-zinc-900/70 p-6 shadow-xs">
                     <CardHeader className="p-0"><CardTitle className="flex items-center gap-2 text-lg font-semibold"><Link2 className="h-5 w-5" />Webhook</CardTitle></CardHeader>
                     <CardContent className="space-y-4 p-0">
                         {integration ? <>

@@ -1,54 +1,25 @@
-import InputError from '@/Components/InputError';
-import InputLabel from '@/Components/InputLabel';
-import PrimaryButton from '@/Components/PrimaryButton';
-import TextInput from '@/Components/TextInput';
-import GuestLayout from '@/Layouts/GuestLayout';
-import { Head, useForm } from '@inertiajs/react';
-import { FormEventHandler } from 'react';
+import { AuthField, AuthSubmit } from '@/Components/AuthFields';
+import { GuestLayout } from '@/Layouts/GuestLayout';
+import { Link, useForm } from '@inertiajs/react';
+import type { FormEvent } from 'react';
 
 export default function ConfirmPassword() {
-    const { data, setData, post, processing, errors, reset } = useForm({
-        password: '',
-    });
+    const { data, setData, post, processing, errors, reset } = useForm({ password: '' });
 
-    const submit: FormEventHandler = (e) => {
-        e.preventDefault();
-
-        post(route('password.confirm'), {
-            onFinish: () => reset('password'),
-        });
-    };
+    function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        if (processing) return;
+        post(route('password.confirm'), { onFinish: () => reset('password') });
+    }
 
     return (
-        <GuestLayout>
-            <Head title="Подтверждение пароля" />
-
-            <div className="mb-4 text-sm text-zinc-400">
-                Для продолжения подтвердите пароль вашего аккаунта.
-            </div>
-
-            <form onSubmit={submit}>
-                <div className="mt-4">
-                    <InputLabel htmlFor="password" value="Пароль" />
-
-                    <TextInput
-                        id="password"
-                        type="password"
-                        name="password"
-                        value={data.password}
-                        className="mt-1 block w-full"
-                        isFocused={true}
-                        onChange={(e) => setData('password', e.target.value)}
-                    />
-
-                    <InputError message={errors.password} className="mt-2" />
-                </div>
-
-                <div className="mt-4 flex items-center justify-end">
-                    <PrimaryButton className="ms-4" disabled={processing}>
-                        Подтвердить
-                    </PrimaryButton>
-                </div>
+        <GuestLayout title="Подтвердите пароль" description="Для продолжения введите текущий пароль от вашего аккаунта."
+            footer={<Link href={route('dashboard')} className="font-medium text-copper hover:underline">Вернуться в кабинет</Link>}>
+            <form method="post" onSubmit={submit} className="space-y-5">
+                <AuthField name="password" label="Текущий пароль" type="password" autoComplete="current-password"
+                    value={data.password} onChange={event => setData('password', event.target.value)}
+                    disabled={processing} error={errors.password} />
+                <AuthSubmit label="Подтвердить" pending="Проверяем пароль…" processing={processing} />
             </form>
         </GuestLayout>
     );

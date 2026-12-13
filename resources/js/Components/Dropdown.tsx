@@ -93,7 +93,7 @@ const Content = ({
                 >
                     <div
                         className={
-                            `rounded-md ring-1 ring-black ring-opacity-5 ` +
+                            `rounded-md ring-1 ring-black/5 ` +
                             contentClasses
                         }
                     >
@@ -114,7 +114,7 @@ const DropdownLink = ({
         <Link
             {...props}
             className={
-                'block w-full px-4 py-2 text-start text-sm leading-5 text-zinc-200 transition duration-150 ease-in-out hover:bg-zinc-950 focus:bg-zinc-950 focus:outline-none ' +
+                'block w-full px-4 py-2 text-start text-sm leading-5 text-zinc-200 transition duration-150 ease-in-out hover:bg-zinc-950 focus:bg-zinc-950 focus:outline-hidden ' +
                 className
             }
         >

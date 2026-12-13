@@ -1,53 +1,25 @@
-import InputError from '@/Components/InputError';
-import PrimaryButton from '@/Components/PrimaryButton';
-import TextInput from '@/Components/TextInput';
-import GuestLayout from '@/Layouts/GuestLayout';
-import { Head, useForm } from '@inertiajs/react';
-import { FormEventHandler } from 'react';
+import { AuthField, AuthNotice, AuthSubmit } from '@/Components/AuthFields';
+import { GuestLayout } from '@/Layouts/GuestLayout';
+import { Link, useForm } from '@inertiajs/react';
+import type { FormEvent } from 'react';
 
-export default function ForgotPassword({ status }: { status?: string }) {
-    const { data, setData, post, processing, errors } = useForm({
-        email: '',
-    });
+export default function ForgotPassword({ status }: { status?: string | null }) {
+    const { data, setData, post, processing, errors } = useForm({ email: '' });
 
-    const submit: FormEventHandler = (e) => {
-        e.preventDefault();
-
-        post(route('password.email'));
-    };
+    function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        if (!processing) post(route('password.email'));
+    }
 
     return (
-        <GuestLayout>
-            <Head title="Восстановление пароля" />
-
-            <div className="mb-4 text-sm text-zinc-400">
-                Укажите электронную почту аккаунта. Мы отправим ссылку для создания нового пароля.
-            </div>
-
-            {status && (
-                <div className="mb-4 text-sm font-medium text-green-600">
-                    {status}
-                </div>
-            )}
-
-            <form onSubmit={submit}>
-                <TextInput
-                    id="email"
-                    type="email"
-                    name="email"
-                    value={data.email}
-                    className="mt-1 block w-full"
-                    isFocused={true}
-                    onChange={(e) => setData('email', e.target.value)}
-                />
-
-                <InputError message={errors.email} className="mt-2" />
-
-                <div className="mt-4 flex items-center justify-end">
-                    <PrimaryButton className="ms-4" disabled={processing}>
-                        Отправить ссылку
-                    </PrimaryButton>
-                </div>
+        <GuestLayout title="Восстановление пароля" description="Укажите почту аккаунта, чтобы запросить ссылку для смены пароля."
+            footer={<Link href={route('login')} className="font-medium text-copper hover:underline">Вернуться ко входу</Link>}>
+            <AuthNotice message={status} />
+            <form method="post" onSubmit={submit} className="space-y-5">
+                <AuthField name="email" label="Электронная почта" type="email" autoComplete="email"
+                    value={data.email} onChange={event => setData('email', event.target.value)}
+                    placeholder="name@company.ru" disabled={processing} error={errors.email} />
+                <AuthSubmit label="Запросить ссылку" pending="Запрашиваем ссылку…" processing={processing} />
             </form>
         </GuestLayout>
     );

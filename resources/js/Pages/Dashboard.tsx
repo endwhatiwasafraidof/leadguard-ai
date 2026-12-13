@@ -1,558 +1,168 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Head, router, usePage } from "@inertiajs/react";
-import { Flame, Gauge, Inbox, Search, Users } from "lucide-react";
-import AuthenticatedLayout from "@/Layouts/AuthenticatedLayout";
-import { Badge } from "@/Components/ui/badge";
+import { useEffect, useState } from 'react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
+import { ArrowLeft, ArrowRight, Inbox, Loader2, Search, SearchX, X } from 'lucide-react';
+import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { TelegramSimulator } from '@/Components/TelegramSimulator';
-import type { DashboardTelegram } from '@/types/models';
-import { Button } from "@/Components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/Components/ui/card";
-import { Input } from "@/Components/ui/input";
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from "@/Components/ui/select";
-import {
-    Sheet,
-    SheetContent,
-    SheetDescription,
-    SheetHeader,
-    SheetTitle,
-} from "@/Components/ui/sheet";
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from "@/Components/ui/table";
-import type { PageProps } from "@/types";
-import type {
-    JsonValue,
-    Lead,
-    LeadStatus,
-    LeadTemperature,
-    Paginated,
-} from "@/types/models";
+import { Initials, LeadSignal, temperatures } from '@/Components/LeadSignal';
+import { LeadDetails, leadFacts, leadTime, StatusField } from '@/Components/LeadDetails';
+import { Button } from '@/Components/ui/button';
+import { Input } from '@/Components/ui/input';
+import type { PageProps } from '@/types';
+import type { DashboardTelegram, Lead, LeadStatus, LeadTemperature, Paginated } from '@/types/models';
 
 type DashboardProps = PageProps<{
     telegram: DashboardTelegram | null;
-    metrics: {
-        total_leads: number;
-        hot_leads: number;
-        average_score: number;
-        remaining_quota: number;
-    };
+    metrics: { total_leads: number; hot_leads: number; average_score: number; remaining_quota: number };
     leads: Paginated<Lead>;
     filters: { temperature: LeadTemperature | null; search: string };
 }>;
-const statuses: Record<LeadStatus, string> = {
-    new: "Новый",
-    qualifying: "Квалификация",
-    qualified: "Квалифицирован",
-    handoff: "Передан менеджеру",
-    closed: "Закрыт",
-};
-const temperatures: Record<LeadTemperature, string> = {
-    hot: "Hot",
-    warm: "Warm",
-    cold: "Cold",
-    spam: "Spam",
-};
-const temperatureStyles: Record<LeadTemperature, string> = {
-    hot: "border-orange-500/30 bg-orange-500/10 text-orange-300",
-    warm: "border-amber-500/30 bg-amber-500/10 text-amber-300",
-    cold: "border-zinc-700 bg-zinc-800 text-zinc-300",
-    spam: "border-zinc-800 bg-zinc-950 text-zinc-400",
-};
-function displayValue(value: JsonValue | undefined): string {
-    if (value === null || value === undefined || value === "") return "—";
-    return typeof value === "object" ? JSON.stringify(value) : String(value);
-}
+
+const choices: (LeadTemperature | null)[] = [null, 'hot', 'warm', 'cold', 'spam'];
+const columns = 'grid min-w-0 items-center gap-x-4 gap-y-3 sm:grid-cols-[minmax(0,1fr)_9rem] xl:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)_9rem]';
 
 export default function Dashboard() {
-    const { workspace, subscription, metrics, leads, filters, telegram } =
-        usePage<DashboardProps>().props;
+    const { metrics, leads, filters, telegram, subscription } = usePage<DashboardProps>().props;
     const [search, setSearch] = useState(filters.search);
     const [selectedId, setSelectedId] = useState<number | null>(null);
-    const [saving, setSaving] = useState(false);
-    const [statusError, setStatusError] = useState("");
-    const selected = leads.data.find((lead) => lead.id === selectedId);
+    const [saving, setSaving] = useState<number | null>(null);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState('');
+    const selected = leads.data.find(lead => lead.id === selectedId);
+    const busy = saving !== null || loading;
+    const filtered = Boolean(filters.temperature || filters.search);
+    const quotaEmpty = !subscription || metrics.remaining_quota === 0;
     useEffect(() => setSearch(filters.search), [filters.search]);
 
-    function applyFilters(temperature: LeadTemperature | null, term = search) {
-        router.get(
-            route("dashboard"),
-            { temperature: temperature ?? "", search: term },
-            { preserveState: true, preserveScroll: true },
-        );
+    function visit(url: string, query: Record<string, string> = {}) {
+        if (busy) return;
+        setLoading(true);
+        setError('');
+        router.get(url, query, {
+            preserveState: true,
+            preserveScroll: true,
+            onError: () => setError('Не удалось загрузить список. Повторите поиск.'),
+            onFinish: () => setLoading(false),
+        });
     }
-    function submitSearch(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault();
-        applyFilters(filters.temperature);
+
+    function apply(temperature: LeadTemperature | null, term = search) {
+        visit(route('dashboard'), { temperature: temperature ?? '', search: term.trim() });
     }
-    function updateStatus(lead: Lead, status: string | null) {
-        if (status === null || status === lead.status) return;
-        setSaving(true);
-        setStatusError("");
-        router.patch(
-            route("leads.status.update", lead.id),
-            { status },
-            {
-                preserveScroll: true,
-                onError: () =>
-                    setStatusError(
-                        "Не удалось изменить статус. Попробуйте ещё раз.",
-                    ),
-                onFinish: () => setSaving(false),
-            },
-        );
+
+    function updateStatus(lead: Lead, status: LeadStatus | null) {
+        if (!status || status === lead.status || busy) return;
+        setSaving(lead.id);
+        setError('');
+        router.patch(route('leads.status.update', lead.id), { status }, {
+            preserveScroll: true,
+            onError: () => setError('Не удалось изменить статус. Попробуйте ещё раз.'),
+            onFinish: () => setSaving(null),
+        });
     }
-    const kpis = [
-        {
-            label: "Всего лидов",
-            value: metrics.total_leads,
-            icon: Users,
-            style: "bg-zinc-900/70",
-        },
-        {
-            label: "Горячие лиды",
-            value: metrics.hot_leads,
-            icon: Flame,
-            style: "bg-orange-500/10",
-        },
-        {
-            label: "Средний скоринг",
-            value: metrics.average_score,
-            icon: Gauge,
-            style: "bg-zinc-900/70",
-        },
-        {
-            label: "Остаток квоты",
-            value: metrics.remaining_quota,
-            icon: Inbox,
-            style: "bg-emerald-500/10",
-        },
-    ];
+
+    const statusProps = { saving, disabled: busy, onChange: updateStatus };
+    const summary = [
+        ['Всего лидов', metrics.total_leads],
+        ['Горячие', metrics.hot_leads],
+        ['Средний скоринг', metrics.total_leads ? metrics.average_score : '—'],
+        ['Остаток квоты', subscription ? metrics.remaining_quota : '—'],
+    ] as const;
 
     return (
         <AuthenticatedLayout>
-            <Head title="Входящие лиды" />
-            <div className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
+            <Head title="Входящие" />
+            <div className="mx-auto max-w-[1480px] px-4 py-6 sm:px-7 sm:py-9 xl:px-10">
                 <header className="flex flex-wrap items-center justify-between gap-4">
-                    <div>
-                        <p className="text-sm font-medium text-zinc-400">
-                            Рабочее пространство
-                        </p>
-                        <div className="mt-1 flex flex-wrap items-center gap-4"><h1 className="text-3xl font-semibold tracking-tight">
-                            {workspace?.name ?? "Дашборд"}
-                        </h1>{telegram && <TelegramSimulator telegram={telegram} />}</div>
-                        <p className="mt-2 text-sm text-zinc-400">
-                            Входящие обращения и результаты AI-квалификации
-                        </p>
-                    </div>
-                    <div className="rounded-xl border bg-zinc-900/70 px-5 py-3">
-                        <p className="text-xs text-zinc-400">
-                            Квота лидов ·{" "}
-                            {planLabel(subscription?.plan ?? workspace?.plan)}
-                        </p>
-                        <p className="mt-1 text-lg font-semibold tabular-nums">
-                            {subscription
-                                ? `${subscription.leads_used} / ${subscription.leads_limit}`
-                                : "Нет активной подписки"}
-                        </p>
-                        {subscription && <QuotaProgress used={subscription.leads_used} limit={subscription.leads_limit} />}
-                        {subscription &&
-                            subscription.leads_used >=
-                                subscription.leads_limit && (
-                                <p className="text-xs text-orange-300">
-                                    Квота исчерпана
-                                </p>
-                            )}
-                    </div>
+                    <h1 className="text-[1.7rem] font-semibold tracking-tight sm:text-4xl">Входящие</h1>
+                    {telegram && <TelegramSimulator telegram={telegram} quotaEmpty={quotaEmpty} />}
                 </header>
-                <section
-                    aria-label="Метрики компании"
-                    className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
-                >
-                    {kpis.map(({ label, value, icon: Icon, style }) => (
-                        <Card
-                            key={label}
-                            className={`gap-4 border p-5 shadow-sm ${style}`}
-                        >
-                            <CardHeader className="flex flex-row items-center justify-between p-0">
-                                <CardTitle className="text-sm font-medium text-zinc-400">
-                                    {label}
-                                </CardTitle>
-                                <Icon
-                                    className="h-5 w-5 text-zinc-500"
-                                    aria-hidden="true"
-                                />
-                            </CardHeader>
-                            <CardContent className="p-0 text-3xl font-semibold tabular-nums">
-                                {value.toLocaleString("ru-RU")}
-                            </CardContent>
-                        </Card>
+                <dl className="my-5 grid grid-cols-2 gap-y-3 rounded-xl bg-panel py-4 sm:my-7 sm:grid-cols-4 sm:divide-x sm:py-5">
+                    {summary.map(([label, value]) => (
+                        <div key={label} className="px-4 xl:px-6">
+                            <dt className="text-xs text-ash xl:text-sm">{label}</dt>
+                            <dd className={`mt-0.5 text-xl font-semibold tracking-tight tabular-nums sm:mt-1 sm:text-2xl ${label === 'Горячие' ? 'text-copper' : ''}`}>
+                                {value.toLocaleString('ru-RU')}
+                            </dd>
+                        </div>
                     ))}
-                </section>
-                <Card className="gap-0 border bg-zinc-900/70 p-0 shadow-sm">
-                    <CardHeader className="space-y-4 border-b p-5">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                            <CardTitle className="text-lg font-semibold">
-                                Входящие лиды{" "}
-                                <span className="ml-2 text-sm font-normal text-zinc-500">
-                                    {leads.total}
-                                </span>
-                            </CardTitle>
-                            <form
-                                onSubmit={submitSearch}
-                                className="flex w-full gap-2 sm:w-auto"
-                            >
-                                <Input
-                                    aria-label="Поиск по имени, username или телефону"
-                                    placeholder="Имя, username или телефон"
-                                    value={search}
-                                    onChange={(event) =>
-                                        setSearch(event.target.value)
-                                    }
-                                    className="h-9 w-full sm:w-72"
-                                    maxLength={255}
-                                />
-                                <Button
-                                    type="submit"
-                                    variant="outline"
-                                    className="h-9 px-3"
-                                    aria-label="Найти"
-                                >
-                                    <Search className="h-4 w-4" />
-                                </Button>
-                            </form>
-                        </div>
-                        <div
-                            className="flex flex-wrap gap-2"
-                            aria-label="Температура лида"
-                        >
-                            <Button
-                                variant={
-                                    filters.temperature === null
-                                        ? "default"
-                                        : "outline"
-                                }
-                                className="px-4"
-                                onClick={() => applyFilters(null)}
-                                aria-pressed={filters.temperature === null}
-                            >
-                                Все
-                            </Button>
-                            {(
-                                Object.keys(temperatures) as LeadTemperature[]
-                            ).map((temperature) => (
-                                <Button
-                                    key={temperature}
-                                    variant={
-                                        filters.temperature === temperature
-                                            ? "default"
-                                            : "outline"
-                                    }
-                                    className="px-4"
-                                    onClick={() => applyFilters(temperature)}
-                                    aria-pressed={
-                                        filters.temperature === temperature
-                                    }
-                                >
-                                    {temperatures[temperature]}
-                                </Button>
-                            ))}
-                            {(filters.search || filters.temperature) && (
-                                <Button
-                                    variant="ghost"
-                                    className="px-4"
-                                    onClick={() => {
-                                        setSearch("");
-                                        applyFilters(null, "");
-                                    }}
-                                >
-                                    Сбросить
-                                </Button>
-                            )}
-                        </div>
-                    </CardHeader>
-                    {statusError && (
-                        <p
-                            role="alert"
-                            className="px-5 py-3 text-sm text-red-300"
-                        >
-                            {statusError}
-                        </p>
-                    )}
-                    <Table>
-                        <TableHeader>
-                            <TableRow>
-                                <TableHead className="pl-5">Клиент</TableHead>
-                                <TableHead>Телефон / бюджет</TableHead>
-                                <TableHead>Температура</TableHead>
-                                <TableHead>Скоринг</TableHead>
-                                <TableHead>AI-резюме</TableHead>
-                                <TableHead>Статус</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {leads.data.map((lead) => (
-                                <TableRow
-                                    key={lead.id}
-                                    className="cursor-pointer hover:bg-zinc-800/60"
-                                    onClick={() => setSelectedId(lead.id)}
-                                >
-                                    <TableCell className="pl-5">
-                                        <button
-                                            type="button"
-                                            className="text-left font-medium underline-offset-4 hover:underline focus-visible:underline"
-                                            onClick={() =>
-                                                setSelectedId(lead.id)
-                                            }
-                                        >
-                                            {lead.client_name ?? "Без имени"}
-                                        </button>
-                                        <p className="mt-1 text-xs text-zinc-400">
-                                            {lead.telegram_username
-                                                ? `@${lead.telegram_username.replace(/^@/, "")}`
-                                                : "Без username"}
-                                        </p>
-                                    </TableCell>
-                                    <TableCell>
-                                        <p>
-                                            {displayValue(
-                                                lead.extracted_data?.phone ??
-                                                    lead.phone,
-                                            )}
-                                        </p>
-                                        <p className="mt-1 text-xs text-zinc-400">
-                                            Бюджет:{" "}
-                                            {displayValue(
-                                                lead.extracted_data?.budget,
-                                            )}
-                                        </p>
-                                    </TableCell>
-                                    <TableCell>
-                                        <Badge
-                                            variant="outline"
-                                            className={
-                                                temperatureStyles[
-                                                    lead.temperature
-                                                ]
-                                            }
-                                        >
-                                            {temperatures[lead.temperature]}
-                                        </Badge>
-                                    </TableCell>
-                                    <TableCell className="font-semibold tabular-nums">
-                                        <progress aria-label="Скоринг лида" value={lead.score} max={100} className="mb-2 block h-1 w-16 overflow-hidden rounded bg-zinc-800 accent-orange-500 [&::-webkit-progress-bar]:bg-zinc-800 [&::-webkit-progress-value]:bg-orange-500" />
-                                        {lead.score}
-                                        <span className="text-xs font-normal text-zinc-500">
-                                            {" "}
-                                            / 100
-                                        </span>
-                                    </TableCell>
-                                    <TableCell className="min-w-48 max-w-xs whitespace-normal">
-                                        <p className="line-clamp-2 text-sm text-zinc-400">
-                                            {lead.ai_summary ??
-                                                "AI ещё не подготовил резюме"}
-                                        </p>
-                                    </TableCell>
-                                    <TableCell
-                                        onClick={(event) =>
-                                            event.stopPropagation()
-                                        }
-                                    >
-                                        <Select
-                                            value={lead.status}
-                                            onValueChange={(value) =>
-                                                updateStatus(lead, value)
-                                            }
-                                            disabled={saving}
-                                        >
-                                            <SelectTrigger
-                                                className="w-48 bg-zinc-900/70"
-                                                aria-label={`Статус лида ${lead.client_name ?? lead.id}`}
-                                            >
-                                                <SelectValue>
-                                                    {statuses[lead.status]}
-                                                </SelectValue>
-                                            </SelectTrigger>
-                                            <SelectContent className="bg-zinc-900/70">
-                                                {Object.entries(statuses).map(
-                                                    ([value, label]) => (
-                                                        <SelectItem
-                                                            key={value}
-                                                            value={value}
-                                                        >
-                                                            {label}
-                                                        </SelectItem>
-                                                    ),
-                                                )}
-                                            </SelectContent>
-                                        </Select>
-                                    </TableCell>
-                                </TableRow>
-                            ))}
-                            {leads.data.length === 0 && (
-                                <TableRow>
-                                    <TableCell
-                                        colSpan={6}
-                                        className="px-5 py-16 text-center"
-                                    >
-                                        <Inbox className="mx-auto mb-3 h-8 w-8 text-zinc-600" />
-                                        <p className="font-medium">
-                                            Лиды не найдены
-                                        </p>
-                                        <p className="mt-1 text-sm text-zinc-400">
-                                            Измените фильтры или дождитесь новых
-                                            обращений в Telegram.
-                                        </p>
-                                    </TableCell>
-                                </TableRow>
-                            )}
-                        </TableBody>
-                    </Table>
-                    <div className="flex items-center justify-between border-t p-4 text-sm text-zinc-400">
-                        <span>
-                            Страница {leads.current_page} из {leads.last_page}
-                        </span>
-                        <div className="flex gap-2">
-                            <Button
-                                variant="outline"
-                                className="px-3"
-                                disabled={!leads.prev_page_url}
-                                onClick={() =>
-                                    leads.prev_page_url &&
-                                    router.get(
-                                        leads.prev_page_url,
-                                        {},
-                                        { preserveState: true },
-                                    )
-                                }
-                            >
-                                Назад
-                            </Button>
-                            <Button
-                                variant="outline"
-                                className="px-3"
-                                disabled={!leads.next_page_url}
-                                onClick={() =>
-                                    leads.next_page_url &&
-                                    router.get(
-                                        leads.next_page_url,
-                                        {},
-                                        { preserveState: true },
-                                    )
-                                }
-                            >
-                                Далее
-                            </Button>
-                        </div>
+                </dl>
+                {telegram && !telegram.active && <p className="mb-5 text-sm text-ash">Бот не подключён. <Link className="text-copper underline" href={route('integrations.telegram.index')}>Настроить Telegram</Link></p>}
+                {quotaEmpty && <p className="mb-5 text-sm text-ash">{subscription ? 'Квота новых лидов исчерпана.' : 'Нет активной подписки.'} <Link className="text-copper underline" href={route('billing.index')}>Посмотреть тарифы</Link></p>}
+                <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex flex-wrap gap-1" role="group" aria-label="Температура лида">
+                        {choices.map(temp => (
+                            <button key={temp ?? 'all'} aria-pressed={filters.temperature === temp} disabled={busy}
+                                onClick={() => apply(temp)}
+                                className="min-h-10 rounded-lg px-2 text-xs font-medium text-ash transition-colors hover:bg-panel hover:text-white disabled:opacity-60 aria-pressed:bg-[#373532] aria-pressed:text-white sm:px-3 sm:text-sm">
+                                {temp ? temperatures[temp].filter : 'Все'}
+                            </button>
+                        ))}
                     </div>
-                </Card>
+                    <form role="search" className="relative w-full sm:max-w-80" onSubmit={event => { event.preventDefault(); apply(filters.temperature); }}>
+                        <Input type="text" maxLength={255} aria-label="Имя, username или телефон" placeholder="Имя, username или телефон" value={search}
+                            onChange={event => setSearch(event.target.value)} className="h-10 rounded-lg pr-20 pl-3 dark:bg-panel" />
+                        <div className="absolute inset-y-0 right-1 flex items-center">
+                            {search && <Button type="button" variant="ghost" size="icon-sm" aria-label="Очистить поиск" disabled={busy} onClick={() => { setSearch(''); apply(filters.temperature, ''); }}><X /></Button>}
+                            <Button variant="ghost" size="icon" aria-label="Искать" type="submit" disabled={busy}>
+                                {loading ? <Loader2 className="motion-safe:animate-spin" /> : <Search />}
+                            </Button>
+                        </div>
+                    </form>
+                </div>
+                {filtered && <div className="mb-3 flex items-center justify-between gap-2 text-sm text-ash">
+                    <span>Найдено заявок — {leads.total}</span>
+                    <Button variant="ghost" disabled={busy} onClick={() => { setSearch(''); apply(null, ''); }}>Сбросить фильтры <X /></Button>
+                </div>}
+                {error && !selected && <p role="alert" className="mb-3 text-sm text-red-300">{error}</p>}
+                <p role="status" className="sr-only">{loading ? 'Загрузка заявок' : saving ? 'Сохранение статуса' : `Найдено заявок — ${leads.total}`}</p>
+                <section aria-label="Список заявок" aria-busy={busy} className="rounded-xl border bg-panel">
+                    <div aria-hidden className="hidden grid-cols-[minmax(0,1fr)_12rem] gap-4 border-b px-5 py-3 text-xs font-medium text-ash sm:grid">
+                        <div className={columns}><span>Клиент</span><span className="hidden xl:block">Запрос и бюджет</span><span>Скоринг</span></div>
+                        <span>Статус</span>
+                    </div>
+                    <ul className="divide-y">
+                        {leads.data.map(lead => {
+                            const { name, username, phone, email, budget } = leadFacts(lead);
+                            return (
+                                <li key={lead.id} className="grid min-w-0 gap-x-4 gap-y-3 px-4 py-4 transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-raised/60 sm:grid-cols-[minmax(0,1fr)_12rem] sm:items-center sm:px-5">
+                                    <button type="button" className={columns + ' text-left'} aria-haspopup="dialog"
+                                        onClick={() => { setError(''); setSelectedId(lead.id); }}>
+                                        <span className="flex min-w-0 items-center gap-3">
+                                            <Initials name={name} />
+                                            <span className="min-w-0">
+                                                <span className="block truncate text-[15px] font-semibold"><span className="sr-only">Открыть заявку — </span>{name}</span>
+                                                <span className="mt-1 block truncate text-xs text-ash">{username || String(phone || email || 'Нет контакта')}</span>
+                                            </span>
+                                        </span>
+                                        <span className="min-w-0 sm:col-span-2 sm:row-start-2 xl:col-span-1 xl:col-start-2 xl:row-start-1">
+                                            <span className="line-clamp-2 text-[13px] leading-5 wrap-anywhere text-[#dedbd6]">{lead.ai_summary || 'Резюме пока нет'}</span>
+                                            <span className="mt-1 block truncate text-xs text-ash">{budget != null ? String(budget) : 'Бюджет не указан'}</span>
+                                        </span>
+                                        <LeadSignal {...lead} />
+                                    </button>
+                                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 sm:block">
+                                        <div className="w-48 max-w-full"><StatusField lead={lead} {...statusProps} /></div>
+                                        <p className="text-xs text-ash tabular-nums sm:mt-2">{leadTime(lead.last_message_at)}</p>
+                                    </div>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                    {!leads.data.length && <div className="px-5 py-14 text-center">
+                        {filtered ? <SearchX className="mx-auto text-ash" /> : <Inbox className="mx-auto text-ash" />}
+                        <h2 className="mt-4 font-semibold">{filtered ? 'Заявок по этим условиям нет' : 'Пока нет заявок'}</h2>
+                        <p className="mt-2 text-sm text-ash">{filtered ? 'Измените запрос или сбросьте фильтры.' : 'Здесь появятся обращения клиентов из Telegram.'}</p>
+                    </div>}
+                </section>
+                <nav aria-label="Страницы заявок" className="mt-4 flex items-center justify-between text-sm text-ash">
+                    <span>Страница {leads.current_page} из {leads.last_page}</span>
+                    <div className="flex gap-2">
+                        <Button variant="outline" size="icon" aria-label="Предыдущая страница" disabled={busy || !leads.prev_page_url} onClick={() => leads.prev_page_url && visit(leads.prev_page_url)}><ArrowLeft /></Button>
+                        <Button variant="outline" size="icon" aria-label="Следующая страница" disabled={busy || !leads.next_page_url} onClick={() => leads.next_page_url && visit(leads.next_page_url)}><ArrowRight /></Button>
+                    </div>
+                </nav>
             </div>
-            <Sheet
-                open={selected !== undefined}
-                onOpenChange={(open) => {
-                    if (!open) setSelectedId(null);
-                }}
-            >
-                <SheetContent
-                    side="right"
-                    className="w-full overflow-y-auto bg-zinc-900/70 p-6 sm:max-w-xl"
-                >
-                    <SheetHeader className="p-0 pr-8">
-                        <SheetTitle className="text-xl font-semibold">
-                            {selected?.client_name ?? "Без имени"}
-                        </SheetTitle>
-                        <SheetDescription>
-                            История общения и данные, извлечённые AI
-                        </SheetDescription>
-                    </SheetHeader>
-                    {selected && (
-                        <>
-                            <section className="my-4 rounded-xl border bg-zinc-800/60 p-4">
-                                <h2 className="font-semibold">
-                                    Извлечённые данные
-                                </h2>
-                                {Object.entries(selected.extracted_data ?? {})
-                                    .length === 0 ? (
-                                    <p className="mt-2 text-zinc-400">
-                                        Данных пока нет
-                                    </p>
-                                ) : (
-                                    <dl className="mt-3 space-y-2">
-                                        {Object.entries(
-                                            selected.extracted_data ?? {},
-                                        ).map(([key, value]) => (
-                                            <div
-                                                key={key}
-                                                className="grid grid-cols-2 gap-3"
-                                            >
-                                                <dt className="break-words text-zinc-400">
-                                                    {key}
-                                                </dt>
-                                                <dd className="break-words">
-                                                    {displayValue(value)}
-                                                </dd>
-                                            </div>
-                                        ))}
-                                    </dl>
-                                )}
-                                {selected.ai_summary && (
-                                    <p className="mt-4 whitespace-pre-wrap border-t pt-3 text-zinc-400">
-                                        {selected.ai_summary}
-                                    </p>
-                                )}
-                            </section>
-                            <section
-                                aria-label="История переписки"
-                                className="space-y-4"
-                            >
-                                <h2 className="font-semibold">Переписка</h2>
-                                {(selected.messages ?? []).map((message) => (
-                                    <article
-                                        key={message.id}
-                                        className={`max-w-[90%] rounded-2xl p-4 ${message.sender_type === "client" ? "mr-auto bg-zinc-950" : "ml-auto bg-orange-500/100/10"}`}
-                                    >
-                                        <p className="mb-2 text-xs font-medium text-zinc-400">
-                                            {message.sender_type === "client"
-                                                ? "Клиент"
-                                                : message.sender_type === "ai"
-                                                  ? "AI-ассистент"
-                                                  : "Менеджер"}
-                                        </p>
-                                        <p className="whitespace-pre-wrap break-words text-sm">
-                                            {message.content}
-                                        </p>
-                                        <time
-                                            dateTime={message.created_at}
-                                            className="mt-2 block text-xs text-zinc-500"
-                                        >
-                                            {new Date(
-                                                message.created_at,
-                                            ).toLocaleString("ru-RU")}
-                                        </time>
-                                    </article>
-                                ))}
-                                {!selected.messages?.length && (
-                                    <p className="text-zinc-400">
-                                        Сообщений пока нет
-                                    </p>
-                                )}
-                            </section>
-                        </>
-                    )}
-                </SheetContent>
-            </Sheet>
+            {selected && <LeadDetails lead={selected} {...statusProps} error={error} onClose={() => setSelectedId(null)} />}
         </AuthenticatedLayout>
     );
 }
-import { planLabel } from '@/lib/billing';
-import { QuotaProgress } from '@/Components/QuotaProgress';

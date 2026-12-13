@@ -12,13 +12,13 @@ const presets = [
     ['Спам', 'Казино! Быстрый заработок без вложений, раскрутка канала!'],
 ];
 
-export function TelegramSimulator({ telegram }: { telegram: DashboardTelegram }) {
+export function TelegramSimulator({ telegram, quotaEmpty }: { telegram: DashboardTelegram; quotaEmpty: boolean }) {
     const [open, setOpen] = useState(false);
     const [text, setText] = useState(presets[0][1]);
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState('');
     async function submit() {
-        if (busy || !telegram.active || !text.trim()) return;
+        if (busy || !telegram.active || quotaEmpty || !text.trim()) return;
         setBusy(true);
         setMessage('');
         try {
@@ -41,11 +41,11 @@ export function TelegramSimulator({ telegram }: { telegram: DashboardTelegram })
     }
     return (
         <>
-            <Button className="gap-2 px-4" onClick={() => setOpen(true)}>
-                <Send className="h-4 w-4" />Тест заявки (Telegram)
+            <Button className="h-10 gap-2 px-3" onClick={() => setOpen(true)}>
+                <Send className="size-4" />Тест заявки
             </Button>
             <Dialog open={open} onOpenChange={(value) => { if (!busy) setOpen(value); }}>
-                <DialogContent className="max-h-[90vh] w-[calc(100%-2rem)] overflow-y-auto border border-zinc-800 bg-zinc-900 text-zinc-100 sm:max-w-xl">
+                <DialogContent className="signal max-h-[90dvh] w-[calc(100%-2rem)] gap-4 overflow-y-auto bg-panel sm:max-w-xl">
                     <DialogHeader>
                         <DialogTitle>Тест входящей заявки</DialogTitle>
                         <DialogDescription>Проверьте квалификацию на базе знаний вашей компании.</DialogDescription>
@@ -55,16 +55,16 @@ export function TelegramSimulator({ telegram }: { telegram: DashboardTelegram })
                     </p>
                     <div className="flex flex-wrap gap-2">
                         {presets.map(([label, value]) => (
-                            <Button key={label} variant="outline" disabled={busy} onClick={() => setText(value)}>{label}</Button>
+                            <Button key={label} variant="outline" aria-pressed={text === value} className="h-auto min-h-10 whitespace-normal aria-pressed:border-copper" disabled={busy} onClick={() => setText(value)}>{label}</Button>
                         ))}
                     </div>
                     <label htmlFor="simulation-text" className="text-sm text-zinc-400">Сообщение клиента</label>
                     <Textarea id="simulation-text" className="min-h-32 border-zinc-800 bg-zinc-950 text-zinc-100 focus:border-orange-500"
                         value={text} maxLength={4096} disabled={busy} onChange={(event) => setText(event.target.value)} />
-                    <Button disabled={busy || !telegram.active || !text.trim()} onClick={submit}>
-                        {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Проверить без воркера
+                    <Button disabled={busy || !telegram.active || quotaEmpty || !text.trim()} onClick={submit}>
+                        {busy && <Loader2 className="size-4 motion-safe:animate-spin" />}{busy ? 'Обработка…' : 'Создать тестовую заявку'}
                     </Button>
-                    <p className="text-xs text-zinc-500">Сохраняет тестового лида и ответ AI без отправки в Telegram. Расходует квоту.</p>
+                    <p className="text-sm text-ash">{quotaEmpty ? 'Для теста нужна свободная квота.' : 'Сохраняет лида и ответ AI без отправки в Telegram. Расходует одну заявку из квоты.'}</p>
                     {message && <p role="status" className="rounded-lg border border-zinc-700 p-3 text-sm text-orange-200">{message}</p>}
                 </DialogContent>
             </Dialog>

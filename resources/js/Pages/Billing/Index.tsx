@@ -28,7 +28,7 @@ export default function Index({ plans, payments, driver }: { plans: Record<Billi
                 <p className="text-sm text-zinc-400">{subscription?.ends_at ? `Действует до ${new Date(subscription.ends_at).toLocaleDateString('ru-RU')}` : 'Срок окончания не задан'}</p>
             </CardContent></Card>
             {form.errors.plan && <p role="alert" className="text-sm text-red-300">{form.errors.plan}</p>}
-            <div className="grid gap-4 md:grid-cols-3">{(Object.keys(plans) as BillingPlan[]).map((key) => <Card key={key} className="gap-5 border bg-zinc-900/70 p-6 shadow-sm">
+            <div className="grid gap-4 md:grid-cols-3">{(Object.keys(plans) as BillingPlan[]).map((key) => <Card key={key} className="gap-5 border bg-zinc-900/70 p-6 shadow-xs">
                 <CardHeader className="space-y-3 p-0"><div className="flex items-center justify-between"><CardTitle className="text-xl">{plans[key].name}</CardTitle>{subscription?.plan === key && <Badge variant="outline">Текущий</Badge>}</div><p className="text-3xl font-semibold">{plans[key].price.toLocaleString('ru-RU')} ₽ <span className="text-sm font-normal text-zinc-400">/ мес</span></p></CardHeader>
                 <CardContent className="space-y-4 p-0"><p>{plans[key].leads_limit.toLocaleString('ru-RU')} лидов</p><p className="text-sm text-zinc-400">{key === 'free' ? 'Базовый тариф при регистрации.' : 'Новая квота на 30 дней с момента оплаты. Автосписания отключены.'}</p><Button className="w-full px-4" disabled={key === 'free' || form.processing} onClick={() => checkout(key)}>{key === 'free' ? 'Бесплатный тариф' : form.processing ? 'Создание платежа…' : subscription?.plan === key ? 'Оплатить новый период' : 'Выбрать тариф'}</Button></CardContent>
             </Card>)}</div>

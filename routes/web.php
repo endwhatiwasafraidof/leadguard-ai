@@ -15,6 +15,10 @@ Route::get('/', function () {
     return Inertia::render('Welcome', [
         'canLogin' => Route::has('login'),
         'canRegister' => Route::has('register'),
+        'plans' => array_map(
+            static fn (array $plan): array => array_intersect_key($plan, array_flip(['name', 'price', 'leads_limit'])),
+            config('billing.plans'),
+        ),
         'laravelVersion' => Application::VERSION,
         'phpVersion' => PHP_VERSION,
     ]);

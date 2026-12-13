@@ -82,7 +82,7 @@ export default function UpdateProfileInformation({
                                 href={route('verification.send')}
                                 method="post"
                                 as="button"
-                                className="rounded-md text-sm text-zinc-400 underline hover:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-2 ring-offset-zinc-950"
+                                className="rounded-md text-sm text-zinc-400 underline hover:text-zinc-100 focus:outline-hidden focus:ring-2 focus:ring-orange-500 focus:ring-offset-2 ring-offset-zinc-950"
                             >
                                 Click here to re-send the verification email.
                             </Link>
