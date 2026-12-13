@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Actions\Billing\CreateSubscriptionPaymentAction;
 use App\Actions\Billing\HandlePaymentWebhookAction;
 use App\Jobs\ProcessPaymentWebhookJob;
 use App\Models\Payment;
@@ -12,6 +13,7 @@ use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Assert;
 
 beforeEach(function (): void {
@@ -24,7 +26,51 @@ beforeEach(function (): void {
     $this->event = fn (string $id): array => ['type' => 'notification', 'event' => 'payment.succeeded', 'object' => ['id' => $id, 'status' => 'succeeded']];
 });
 
-test('demo checkout creates payment using server price and activates chosen plan once', function (): void {
+// Switch only the booted application's environment after the SQLite guard and RefreshDatabase.
+function simulateBillingEnvironment(string $environment): void
+{
+    app()->instance('env', $environment);
+    config(['app.env' => $environment]);
+}
+
+function pendingBillingPayment(Workspace $workspace, string $provider): Payment
+{
+    return Payment::create([
+        'workspace_id' => $workspace->id, 'provider' => $provider,
+        'external_payment_id' => 'payment-123', 'idempotency_key' => (string) Str::uuid(),
+        'amount' => 1990, 'currency' => 'RUB', 'status' => 'pending',
+        'payload' => ['plan' => 'pro', 'leads_limit' => 500],
+    ]);
+}
+
+function fakeYooKassaFetch(Payment $payment, array $fields, int $status = 200): void
+{
+    config(['services.billing.driver' => 'yookassa', 'services.billing.shop_id' => 'shop', 'services.billing.secret_key' => 'secret']);
+    Http::fake([
+        'https://api.yookassa.ru/v3/payments/'.$payment->external_payment_id => Http::response([
+            'id' => $payment->external_payment_id, 'status' => 'succeeded', 'paid' => true,
+            'amount' => ['value' => '1990.00', 'currency' => 'RUB'], ...$fields,
+        ], $status),
+    ]);
+}
+
+function assertBillingUnchanged(Payment $payment, Subscription $subscription): void
+{
+    $payment->refresh();
+    $current = $subscription->fresh();
+    expect($payment->status)->toBe('pending')
+        ->and($payment->paid_at)->toBeNull()
+        ->and($payment->subscription_id)->toBeNull()
+        ->and($current->status)->toBe('active')
+        ->and($current->leads_used)->toBe(20)
+        ->and($current->ends_at->equalTo($subscription->ends_at))->toBeTrue()
+        ->and($payment->workspace->plan)->toBe('free');
+    test()->assertDatabaseCount('subscriptions', 1);
+}
+
+test('demo checkout creates payment using server price and activates chosen plan once', function (string $environment): void {
+    simulateBillingEnvironment($environment);
+    $this->withSession(['_token' => 'billing-csrf'])->withHeader('X-CSRF-TOKEN', 'billing-csrf');
     $this->actingAs($this->user)->post('/billing/checkout', ['plan' => 'pro', 'amount' => 1, 'workspace_id' => $this->otherWorkspace->id])->assertRedirect();
     $payment = Payment::firstOrFail();
     expect($payment->amount)->toBe('1990.00')->and($payment->status)->toBe('pending')
@@ -39,7 +85,125 @@ test('demo checkout creates payment using server price and activates chosen plan
     $this->post(route('billing.demo.confirm', $payment))->assertRedirect();
     $this->assertDatabaseCount('subscriptions', 2);
     Http::assertNothingSent();
+})->with(['local', 'testing']);
+
+test('production demo checkout is unavailable before creating any payment', function (): void {
+    simulateBillingEnvironment('production');
+    $this->actingAs($this->user)->get('/billing')->assertOk();
+    $this->withSession(['_token' => 'billing-csrf'])->postJson('/billing/checkout', [
+        '_token' => 'billing-csrf', 'plan' => 'pro', 'environment' => 'local', 'test' => false,
+    ])->assertUnprocessable()->assertJsonValidationErrors('plan');
+    expect(fn () => app(CreateSubscriptionPaymentAction::class)->execute($this->user, 'business'))
+        ->toThrow(ValidationException::class);
+    $this->assertDatabaseCount('payments', 0);
+    Http::assertNothingSent();
 });
+
+test('production hides existing demo checkout and confirmation from its owner', function (): void {
+    $payment = pendingBillingPayment($this->workspace, 'demo');
+    simulateBillingEnvironment('production');
+    $this->actingAs($this->user)->get(route('billing.demo', $payment))->assertNotFound();
+    $this->withSession(['_token' => 'billing-csrf'])->post(route('billing.demo.confirm', $payment), [
+        '_token' => 'billing-csrf',
+    ])->assertNotFound();
+    assertBillingUnchanged($payment, $this->subscription);
+    Http::assertNothingSent();
+});
+
+test('production rejects even authenticated demo webhook deliveries before dispatch', function (): void {
+    $payment = pendingBillingPayment($this->workspace, 'demo');
+    simulateBillingEnvironment('production');
+    Queue::fake();
+    $this->withHeader('X-Billing-Webhook-Secret', 'test-secret')
+        ->postJson('/api/webhooks/yookassa', ($this->event)($payment->external_payment_id))->assertForbidden();
+    Queue::assertNothingPushed();
+    assertBillingUnchanged($payment, $this->subscription);
+    Http::assertNothingSent();
+});
+
+test('switching to production blocks previously prepared demo activations', function (string $entry): void {
+    $payment = pendingBillingPayment($this->workspace, 'demo');
+    $action = app(HandlePaymentWebhookAction::class);
+    $job = new ProcessPaymentWebhookJob($payment->external_payment_id);
+    simulateBillingEnvironment('production');
+    if ($entry === 'job') {
+        $job->handle($action);
+    } else {
+        $action->execute($payment->external_payment_id);
+    }
+    assertBillingUnchanged($payment, $this->subscription);
+    Http::assertNothingSent();
+})->with(['action', 'job']);
+
+test('switching to YooKassa never verifies a stored demo payment', function (): void {
+    $payment = pendingBillingPayment($this->workspace, 'demo');
+    simulateBillingEnvironment('production');
+    config(['services.billing.driver' => 'yookassa']);
+    $this->postJson('/api/webhooks/yookassa', ($this->event)($payment->external_payment_id))->assertOk();
+    Http::assertNothingSent();
+    assertBillingUnchanged($payment, $this->subscription);
+});
+
+test('production rejects a missing or non-false test flag from YooKassa despite webhook claims', function (array $flag): void {
+    simulateBillingEnvironment('production');
+    $payment = pendingBillingPayment($this->workspace, 'yookassa');
+    fakeYooKassaFetch($payment, $flag);
+    $event = ($this->event)($payment->external_payment_id);
+    $event['object']['test'] = false;
+    $this->postJson('/api/webhooks/yookassa', $event)->assertOk();
+    Http::assertSentCount(1);
+    assertBillingUnchanged($payment, $this->subscription);
+})->with([
+    'test store' => [['test' => true]],
+    'missing' => [[]],
+    'null' => [['test' => null]],
+    'integer zero' => [['test' => 0]],
+    'string false' => [['test' => 'false']],
+    'empty array' => [['test' => []]],
+]);
+
+test('YooKassa activation uses the fetched flag and stored workspace and tariff exactly once', function (string $environment, bool $test): void {
+    simulateBillingEnvironment($environment);
+    $payment = pendingBillingPayment($this->workspace, 'yookassa');
+    fakeYooKassaFetch($payment, ['test' => $test]);
+    $event = ($this->event)($payment->external_payment_id);
+    $forged = ['workspace_id' => $this->otherWorkspace->id, 'plan' => 'business', 'leads_limit' => 99999];
+    $event['object'] += ['test' => ! $test, 'amount' => ['value' => '1.00', 'currency' => 'USD'], 'metadata' => $forged];
+    $this->postJson('/api/webhooks/yookassa', $event + $forged)->assertOk();
+    $active = $payment->refresh()->subscription;
+    expect($payment->status)->toBe('succeeded')->and($payment->paid_at)->not->toBeNull()
+        ->and($active->workspace_id)->toBe($this->workspace->id)->and($active->plan)->toBe('pro')
+        ->and($active->leads_limit)->toBe(500)->and($this->workspace->fresh()->plan)->toBe('pro')
+        ->and($this->otherWorkspace->fresh()->plan)->toBe('free')->and($this->subscription->fresh()->status)->toBe('canceled');
+    $active->update(['leads_used' => 12]);
+    $this->postJson('/api/webhooks/yookassa', $event)->assertOk();
+    $this->assertDatabaseCount('subscriptions', 2);
+    expect($active->fresh()->leads_used)->toBe(12)->and($payment->fresh()->subscription_id)->toBe($active->id);
+    Http::assertSentCount(1);
+})->with([['production', false], ['local', true], ['testing', true]]);
+
+test('a redirect with valid looking payment data cannot verify a live payment', function (): void {
+    simulateBillingEnvironment('production');
+    $payment = pendingBillingPayment($this->workspace, 'yookassa');
+    fakeYooKassaFetch($payment, ['test' => false], 302);
+    expect(fn () => app(HandlePaymentWebhookAction::class)->execute($payment->external_payment_id))
+        ->toThrow(RuntimeException::class, 'Invalid payment gateway response.');
+    Http::assertSentCount(1);
+    assertBillingUnchanged($payment, $this->subscription);
+});
+
+test('a live payment still requires matching identity and confirmed payment', function (array $invalid): void {
+    simulateBillingEnvironment('production');
+    $payment = pendingBillingPayment($this->workspace, 'yookassa');
+    fakeYooKassaFetch($payment, ['test' => false, ...$invalid]);
+    app(HandlePaymentWebhookAction::class)->execute($payment->external_payment_id);
+    Http::assertSentCount(1);
+    assertBillingUnchanged($payment, $this->subscription);
+})->with([
+    'different payment' => [['id' => 'another-payment']],
+    'pending' => [['status' => 'pending']],
+    'not paid' => [['paid' => false]],
+]);
 
 test('duplicate webhook keeps subscription expiry quota and payment timestamp unchanged', function (): void {
     $this->actingAs($this->user)->post('/billing/checkout', ['plan' => 'business']);
@@ -108,14 +272,14 @@ test('forged succeeded webhook cannot activate provider pending payment', functi
     $this->assertDatabaseCount('subscriptions', 1);
 });
 
-test('amount mismatch cannot activate subscription', function (): void {
-    config(['services.billing.driver' => 'yookassa', 'services.billing.shop_id' => 'shop', 'services.billing.secret_key' => 'secret']);
-    Payment::create(['workspace_id' => $this->workspace->id, 'provider' => 'yookassa', 'external_payment_id' => 'mismatch', 'idempotency_key' => (string) Str::uuid(), 'amount' => 1990, 'status' => 'pending', 'payload' => ['plan' => 'pro', 'leads_limit' => 500]]);
-    Http::fake(['api.yookassa.ru/*' => Http::response(['id' => 'mismatch', 'status' => 'succeeded', 'paid' => true, 'amount' => ['value' => '1.00', 'currency' => 'RUB']])]);
-    expect(fn () => app(HandlePaymentWebhookAction::class)->execute('mismatch'))->toThrow(RuntimeException::class);
-    $this->assertDatabaseCount('subscriptions', 1);
-    expect($this->workspace->fresh()->plan)->toBe('free');
-});
+test('amount or currency mismatch cannot activate subscription', function (string $value, string $currency): void {
+    simulateBillingEnvironment('production');
+    $payment = pendingBillingPayment($this->workspace, 'yookassa');
+    fakeYooKassaFetch($payment, ['test' => false, 'amount' => ['value' => $value, 'currency' => $currency]]);
+    expect(fn () => app(HandlePaymentWebhookAction::class)->execute($payment->external_payment_id))
+        ->toThrow(RuntimeException::class, 'Payment amount mismatch.');
+    assertBillingUnchanged($payment, $this->subscription);
+})->with([['1.00', 'RUB'], ['1990.00', 'USD']]);
 
 test('unrelated events and unknown payments do not change subscriptions', function (): void {
     Queue::fake();

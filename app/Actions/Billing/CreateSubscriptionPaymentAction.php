@@ -7,6 +7,7 @@ namespace App\Actions\Billing;
 use App\Contracts\PaymentGatewayInterface;
 use App\Models\Payment;
 use App\Models\User;
+use App\Services\Billing\BillingEnvironment;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -20,8 +21,13 @@ final class CreateSubscriptionPaymentAction
         abort_unless($user->workspace_id !== null, 403);
         $tariff = config('billing.plans.'.$plan);
         abort_unless(in_array($plan, ['pro', 'business'], true) && is_array($tariff), 422);
+        $driver = BillingEnvironment::enabledDriver();
+        if ($driver === null) {
+            throw ValidationException::withMessages(['plan' => 'Оплата временно недоступна. Попробуйте позже.']);
+        }
+
         $payment = Payment::create([
-            'workspace_id' => $user->workspace_id, 'provider' => config('services.billing.driver'),
+            'workspace_id' => $user->workspace_id, 'provider' => $driver,
             'idempotency_key' => (string) Str::uuid(), 'amount' => $tariff['price'], 'currency' => 'RUB', 'status' => 'pending',
             'payload' => ['plan' => $plan, 'leads_limit' => $tariff['leads_limit']],
         ]);

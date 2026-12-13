@@ -44,7 +44,8 @@ final class YooKassaPaymentGateway implements PaymentGatewayInterface
 
     public function fetch(string $externalId): array
     {
-        $data = $this->client()->get('https://api.yookassa.ru/v3/payments/'.rawurlencode($externalId))->throw()->json();
+        $response = $this->client()->get('https://api.yookassa.ru/v3/payments/'.rawurlencode($externalId))->throw();
+        $data = $response->successful() ? $response->json() : null;
         if (! is_array($data)) {
             throw new RuntimeException('Invalid payment gateway response.');
         }
