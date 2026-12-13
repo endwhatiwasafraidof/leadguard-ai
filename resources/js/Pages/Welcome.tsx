@@ -92,14 +92,19 @@ export default function Welcome({ canLogin, canRegister, plans }: WelcomeProps) 
                 <section id="pipeline" className="border-y bg-panel">
                     <div className="mx-auto max-w-[1320px] px-4 py-12 sm:px-8 lg:px-12 lg:py-16">
                         <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">Как это работает</h2>
-                        <ol className="mt-9 grid gap-y-8 sm:grid-cols-2 lg:grid-cols-4">
-                            {path.map(({ icon: Icon, title, text }) => (
-                                <li key={title}>
-                                    <div className="flex items-center gap-4 text-copper">
-                                        <Icon className="size-5" /><span className="h-px grow bg-line" />
+                        <ol className="mt-9 grid grid-cols-[2.5rem_1fr] gap-x-4 sm:grid-cols-[repeat(4,2.5rem_1fr)]">
+                            {path.map(({ icon: Icon, title, text }, index) => (
+                                <li key={title} className="col-span-2 grid grid-cols-subgrid grid-rows-[2.5rem_1fr] sm:row-span-2 sm:grid-rows-subgrid">
+                                    <div data-pipeline-icon className="grid size-10 place-items-center text-copper">
+                                        <Icon className="size-5" aria-hidden />
                                     </div>
-                                    <h3 className="mt-4 text-lg font-medium">{title}</h3>
-                                    <p className="mt-2 pr-6 text-sm leading-6 text-ash">{text}</p>
+                                    <div className="row-span-2 pb-8 sm:col-span-2 sm:row-span-1 sm:row-start-2 sm:pt-4 sm:pr-6 sm:pb-0">
+                                        <h3 className="text-lg font-medium">{title}</h3>
+                                        <p className="mt-2 text-sm leading-6 text-ash">{text}</p>
+                                    </div>
+                                    {index < path.length - 1 && <div data-pipeline-connector aria-hidden className="col-start-1 row-start-2 flex justify-center py-3 sm:col-start-2 sm:row-start-1 sm:items-center sm:px-4 sm:py-0">
+                                        <span className="w-px bg-line sm:h-px sm:w-full" />
+                                    </div>}
                                 </li>
                             ))}
                         </ol>
