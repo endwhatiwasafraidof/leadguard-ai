@@ -88,7 +88,7 @@ flowchart LR
 ## Технологический стек
 
 PHP 8.3+, Laravel 13, React 18, TypeScript в strict mode, Inertia.js 2,
-Tailwind CSS 3, shadcn/ui на Base UI, lucide-react, Vite 8, MySQL 8,
+Tailwind CSS 4 с официальным Vite-плагином, shadcn/ui на Base UI, lucide-react, Vite 8, MySQL 8,
 Redis и Pest. Новые PHP-файлы используют `declare(strict_types=1)`.
 Точные версии зафиксированы в `composer.lock` и `package-lock.json`.
 
@@ -97,83 +97,83 @@ Redis и Pest. Новые PHP-файлы используют `declare(strict_ty
 Восемь основных таблиц приложения; служебные таблицы Laravel для сессий, кэша и очередей
 не входят в это число.
 
-| Таблица | Назначение и связи |
-| --- | --- |
-| `workspaces` | Компания, slug, тариф, настройки |
-| `users` | Пользователь, роль и `workspace_id` |
-| `telegram_integrations` | Бот компании, зашифрованный токен, секрет webhook, чат владельца |
-| `knowledge_items` | Материал компании: категория, содержание, активность и порядок |
-| `leads` | Клиент workspace: Telegram-чат, скоринг, температура, статус и JSON данных |
-| `messages` | Сообщение workspace и лида, направление, автор, метаданные AI/доставки |
-| `subscriptions` | Тариф workspace, срок, статус, лимит и использованная квота |
-| `payments` | Платёж workspace, подписка, внешний ID, ключ идемпотентности, сумма и статус |
+| Таблица                 | Назначение и связи                                                           |
+| ----------------------- | ---------------------------------------------------------------------------- |
+| `workspaces`            | Компания, slug, тариф, настройки                                             |
+| `users`                 | Пользователь, роль и `workspace_id`                                          |
+| `telegram_integrations` | Бот компании, зашифрованный токен, секрет webhook, чат владельца             |
+| `knowledge_items`       | Материал компании: категория, содержание, активность и порядок               |
+| `leads`                 | Клиент workspace: Telegram-чат, скоринг, температура, статус и JSON данных   |
+| `messages`              | Сообщение workspace и лида, направление, автор, метаданные AI/доставки       |
+| `subscriptions`         | Тариф workspace, срок, статус, лимит и использованная квота                  |
+| `payments`              | Платёж workspace, подписка, внешний ID, ключ идемпотентности, сумма и статус |
 
 ## Локальный запуск
 
-Нужны PHP с расширениями проекта (включая PDO MySQL, mbstring и Redis), Composer,
+Нужны PHP, совместимый с composer.lock (Laravel 13 требует PHP 8.3+), с расширениями проекта
+(включая PDO MySQL, mbstring, SQLite для тестов и Redis), Composer,
 Node.js версии, поддерживаемой Vite 8 (например 22.12+), MySQL 8 и Redis.
 
 1. Клонируйте репозиторий и установите зависимости:
 
-   ```sh
-   composer install
-   npm ci --legacy-peer-deps
-   ```
+    ```sh
+    composer install
+    npm ci --legacy-peer-deps
+    ```
 
 2. Скопируйте окружение и создайте ключ:
 
-   ```powershell
-   Copy-Item .env.example .env
-   php artisan key:generate
-   ```
+    ```powershell
+    Copy-Item .env.example .env
+    php artisan key:generate
+    ```
 
 3. Создайте БД `leadguard_ai`, настройте соединения в `.env`:
 
-   ```dotenv
-   APP_NAME="LeadGuard AI"
-   APP_URL=http://localhost:8000
-   DB_CONNECTION=mysql
-   DB_HOST=127.0.0.1
-   DB_PORT=3306
-   DB_DATABASE=leadguard_ai
-   DB_USERNAME=root
-   DB_PASSWORD=
-   REDIS_HOST=127.0.0.1
-   REDIS_PORT=6379
-   QUEUE_CONNECTION=redis
-   TELEGRAM_QUEUE_CONNECTION=redis
-   BILLING_QUEUE_CONNECTION=redis
-   AI_DRIVER=demo
-   BILLING_DRIVER=demo
-   ```
+    ```dotenv
+    APP_NAME="LeadGuard AI"
+    APP_URL=http://localhost:8000
+    DB_CONNECTION=mysql
+    DB_HOST=127.0.0.1
+    DB_PORT=3306
+    DB_DATABASE=leadguard_ai
+    DB_USERNAME=root
+    DB_PASSWORD=
+    REDIS_HOST=127.0.0.1
+    REDIS_PORT=6379
+    QUEUE_CONNECTION=redis
+    TELEGRAM_QUEUE_CONNECTION=redis
+    BILLING_QUEUE_CONNECTION=redis
+    AI_DRIVER=demo
+    BILLING_DRIVER=demo
+    ```
 
-   В OSPanel используйте реальные адреса модулей из `hosts`: на проверенном стенде
-   MySQL доступен как `MySQL-8.0`, Redis — `127.0.1.20:6379`.
-   При отсутствии Redis локально можно выбрать `database` для всех трёх очередей
-   и запускать `queue:work database`. Драйвер `sync` переносит работу внутрь HTTP-запроса
-   и не подходит для асинхронного приёма вебхуков.
+    В OSPanel используйте адреса запущенных модулей из локальной конфигурации и `hosts`.
+    При отсутствии Redis локально можно выбрать `database` для всех трёх очередей
+    и запускать `queue:work database`. Драйвер `sync` переносит работу внутрь HTTP-запроса
+    и не подходит для асинхронного приёма вебхуков.
 
 4. Заполните новую БД и соберите интерфейс:
 
-   ```sh
-   php artisan config:clear
-   php artisan migrate --seed
-   npm run build
-   ```
+    ```sh
+    php artisan config:clear
+    php artisan migrate --seed
+    npm run build
+    ```
 
-   Для полного сброса **только тестового стенда**: `php artisan migrate:fresh --seed`.
-   Эта команда удаляет существующие таблицы и данные. Сидер рассчитан на пустую БД.
+    Для полного сброса **только тестового стенда**: `php artisan migrate:fresh --seed`.
+    Эта команда удаляет существующие таблицы и данные. Сидер рассчитан на пустую БД.
 
 5. В отдельных терминалах запустите приложение и воркер:
 
-   ```sh
-   php artisan serve
-   php artisan queue:work redis --tries=5 --timeout=60
-   ```
+    ```sh
+    php artisan serve
+    php artisan queue:work redis --tries=5 --timeout=60
+    ```
 
-   Для разработки интерфейса дополнительно запустите `npm run dev`.
-   В PowerShell при блокировке `npm.ps1` используйте `npm.cmd run build`.
-   Откройте `http://localhost:8000` и войдите в демо-аккаунт.
+    Для разработки интерфейса дополнительно запустите `npm run dev`.
+    В PowerShell при блокировке `npm.ps1` используйте `npm.cmd run build`.
+    Откройте `http://localhost:8000` и войдите в демо-аккаунт.
 
 6. Для настоящего Telegram-бота нужен публичный HTTPS URL. Укажите его в `APP_URL`,
    сохраните токен бота в интерфейсе и нажмите «Привязать Webhook в Telegram».
@@ -184,8 +184,8 @@ Node.js версии, поддерживаемой Vite 8 (например 22.1
 
 ```sh
 php artisan test
+npx tsc --noEmit
 npm run build
-php vendor/bin/pint --dirty
 ```
 
 Feature-тесты используют отдельную SQLite in-memory БД, `Http::fake()` и фальшивые
@@ -195,14 +195,45 @@ Feature-тесты используют отдельную SQLite in-memory БД
 
 ## Скриншоты интерфейса
 
-Места для снимков интерфейса после локального запуска. PNG-файлы пока не добавлены;
-перечень кадров и правила размещения: [docs/screenshots](docs/screenshots/README.md).
+Снимки интерфейса «Сигнал» из production-сборки. В кадрах используются демонстрационные данные.
 
-| Экран | Файл |
-| --- | --- |
-| Лендинг | [landing.png](docs/screenshots/landing.png) |
-| Дашборд | [dashboard.png](docs/screenshots/dashboard.png) |
-| Переписка лида | [lead-chat.png](docs/screenshots/lead-chat.png) |
-| База знаний | [knowledge-base.png](docs/screenshots/knowledge-base.png) |
-| Telegram-бот | [telegram-settings.png](docs/screenshots/telegram-settings.png) |
-| Тарифы и оплата | [billing.png](docs/screenshots/billing.png) |
+| Экран           | Файл                                                            |
+| --------------- | --------------------------------------------------------------- |
+| Лендинг         | [Главная](docs/verification/signal/landing.png) |
+| Дашборд         | [Входящие](docs/verification/signal/dashboard.png) |
+| Переписка лида  | [Карточка лида](docs/verification/signal/lead.png) |
+| База знаний     | [Мобильный экран](docs/verification/tailwind4/knowledge-mobile.png) |
+| Авторизация     | [Вход](docs/verification/signal-auth/login.png) |
+| Этапы обработки | [1440 px](docs/verification/pipeline/1440.png), [768 px](docs/verification/pipeline/768.png), [375 px](docs/verification/pipeline/375.png) |
+
+![Входящие заявки](docs/verification/signal/dashboard.png)
+
+Поведение медной волны и кадры её движения описаны в [документации интерфейса](docs/signal.md).
+Согласование Tailwind и shadcn описано в [документации сборки](docs/tailwind-vite.md).
+
+## Границы демонстрации и следующие задачи
+
+Проект служит портфолио и локальным демонстрационным стендом. Подключение реальной LLM
+в публичной версии отсутствует. `DemoLeadAnalyzer` извлекает данные по правилам,
+рассчитывает демонстрационный скоринг и подбирает ответ из активной базы знаний.
+Он не доказывает качество квалификации свободного диалога.
+
+Демо-оплата доступна в local и testing. В production демо-активация запрещена,
+а ЮKassa требует подтверждённого ответа API с boolean `test=false`.
+Реальные платежи в рамках проверки репозитория не проводились.
+Правила окружений и ограничения описаны в [документации биллинга](docs/billing.md).
+
+Обычный тестовый запуск защищён проверкой SQLite `:memory:` до RefreshDatabase
+и запретом неожиданных HTTP-запросов. Контрольный результат составляет 175 тестов
+и 1380 утверждений. Последовательные тесты SQLite не доказывают корректность
+конкурентных блокировок MySQL.
+
+Следующие задачи включают независимую проверку перед развёртыванием, нагрузочные
+и конкурентные тесты MySQL/Redis, наблюдаемость очередей, резервное копирование
+и оценку качества будущего LLM-анализатора. Готовность production-сервиса не заявляется.
+
+## Лицензия
+
+Отдельный файл LICENSE отсутствует. Поле `license: MIT` в composer.json унаследовано
+от Laravel skeleton. Решение о лицензировании авторского кода должен принять владелец
+репозитория перед распространением на условиях конкретной лицензии.
