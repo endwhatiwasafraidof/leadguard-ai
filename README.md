@@ -222,13 +222,11 @@ Feature-тесты используют отдельную SQLite in-memory БД
 | Лендинг         | [Главная](docs/verification/signal/landing.png) |
 | Дашборд         | [Входящие](docs/verification/signal/dashboard.png) |
 | Переписка лида  | [Карточка лида](docs/verification/signal/lead.png) |
-| База знаний     | [Мобильный экран](docs/verification/tailwind4/knowledge-mobile.png) |
 | Авторизация     | [Вход](docs/verification/signal-auth/login.png) |
-| Этапы обработки | [1440 px](docs/verification/pipeline/1440.png), [768 px](docs/verification/pipeline/768.png), [375 px](docs/verification/pipeline/375.png) |
 
 ![Входящие заявки](docs/verification/signal/dashboard.png)
 
-Поведение медной волны и кадры её движения описаны в [документации интерфейса](docs/signal.md).
+Поведение медной волны описано в [документации интерфейса](docs/signal.md).
 Согласование Tailwind и shadcn описано в [документации сборки](docs/tailwind-vite.md).
 
 ## Границы демонстрации и следующие задачи

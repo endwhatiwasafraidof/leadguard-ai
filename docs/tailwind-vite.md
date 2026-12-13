@@ -36,7 +36,9 @@ foreach ($marker in @('data-open:animate-in', 'data-closed:animate-out',
 появляется `data-open`, у Sheet за переход отвечают `data-starting-style`
 и `data-ending-style`. Select при `data-align-trigger="true"` отключает анимацию
 для выравнивания по выбранному пункту. Escape должен закрывать всплывающий
-элемент и возвращать фокус. [Скриншоты проверки](verification/tailwind4/).
+элемент и возвращать фокус. Скриншоты этой проверки сохранены локально
+и исключены из текущего состава Git. Актуальные виды кабинета представлены
+в [подборке «Сигнал»](verification/signal/).
 
 Источники — [переход на Tailwind 4](https://tailwindcss.com/docs/upgrade-guide),
 [Vite](https://tailwindcss.com/docs/installation/using-vite),

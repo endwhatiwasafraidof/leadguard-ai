@@ -34,3 +34,6 @@ Homestead.json
 Homestead.yaml
 Thumbs.db
 /leadguard-ai-src.zip
+/docs/verification/pipeline/*.png
+/docs/verification/signal-wave/*.png
+/docs/verification/tailwind4/*.png
