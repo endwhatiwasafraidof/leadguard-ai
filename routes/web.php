@@ -7,7 +7,6 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\KnowledgeItemController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\TelegramIntegrationController;
-use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -19,8 +18,6 @@ Route::get('/', function () {
             static fn (array $plan): array => array_intersect_key($plan, array_flip(['name', 'price', 'leads_limit'])),
             config('billing.plans'),
         ),
-        'laravelVersion' => Application::VERSION,
-        'phpVersion' => PHP_VERSION,
     ]);
 });
 

@@ -1,6 +1,8 @@
 {
     "$schema": "https://www.schemastore.org/package.json",
+    "name": "leadguard-ai",
     "private": true,
+    "license": "UNLICENSED",
     "type": "module",
     "scripts": {
         "build": "tsc && vite build",
