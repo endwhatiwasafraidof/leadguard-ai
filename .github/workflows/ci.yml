@@ -1,0 +1,87 @@
+name: CI
+
+'on':
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      APP_ENV: testing
+      APP_DEBUG: 'false'
+      DB_CONNECTION: sqlite
+      DB_DATABASE: ':memory:'
+      DB_URL: ''
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      QUEUE_CONNECTION: sync
+      MAIL_MAILER: array
+      TELEGRAM_QUEUE_CONNECTION: sync
+      TELEGRAM_WEBHOOK_LIMITER_STORE: array
+      BILLING_QUEUE_CONNECTION: sync
+      AI_DRIVER: demo
+      BILLING_DRIVER: demo
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_sqlite, sqlite3, mbstring, fileinfo, dom, simplexml, xml, xmlwriter, curl, zip
+          tools: composer:v2
+          coverage: none
+        env:
+          fail-fast: 'true'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Install JavaScript dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Prepare test environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate --no-interaction
+
+      - name: Validate Composer manifest and lock file
+        run: composer validate
+
+      - name: Check PHP platform requirements
+        run: composer check-platform-reqs
+
+      - name: Check TypeScript
+        run: ./node_modules/.bin/tsc --noEmit
+
+      - name: Build production assets
+        run: npm run build
+
+      - name: Clear Laravel configuration cache
+        run: php artisan config:clear
+
+      - name: Run Laravel tests
+        run: php artisan test
