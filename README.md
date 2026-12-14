@@ -8,7 +8,12 @@
 
 Это портфолио-MVP. В нём можно настроить бота и базу знаний, проследить путь заявки
 до передачи менеджеру и попробовать демо-оплату. Для анализа используется
-детерминированный `DemoLeadAnalyzer`. Внешняя LLM не подключена.
+**детерминированный `DemoLeadAnalyzer`**. Внешняя LLM не подключена.
+
+![Дашборд LeadGuard AI со входящими заявками](docs/verification/signal/dashboard.png)
+
+**Проверки на Ubuntu** — Composer и требования PHP, типы TypeScript,
+production-сборка и тесты Pest с SQLite в памяти. [Запуски GitHub Actions](https://github.com/endwhatiwasafraidof/leadguard-ai/actions/workflows/ci.yml)
 
 [Права на оригинальные материалы](COPYRIGHT.md) · [Сторонние компоненты](THIRD_PARTY_NOTICES.md)
 
@@ -125,6 +130,8 @@ Redis и Pest. Новые PHP-файлы используют `declare(strict_ty
 1. Клонируйте репозиторий и установите зависимости:
 
     ```sh
+    git clone https://github.com/endwhatiwasafraidof/leadguard-ai.git
+    cd leadguard-ai
     composer install
     composer check-platform-reqs
     npm ci --legacy-peer-deps
@@ -199,9 +206,12 @@ Redis и Pest. Новые PHP-файлы используют `declare(strict_ty
 ## Проверки
 
 ```sh
-php artisan test
-npx tsc --noEmit
+composer validate
+composer check-platform-reqs
+./node_modules/.bin/tsc --noEmit
 npm run build
+php artisan config:clear
+php artisan test
 ```
 
 Перед тестами создайте ключ приложения и соберите интерфейс по инструкции выше.
@@ -223,8 +233,6 @@ Feature-тесты используют отдельную SQLite in-memory БД
 | Дашборд         | [Входящие](docs/verification/signal/dashboard.png) |
 | Переписка лида  | [Карточка лида](docs/verification/signal/lead.png) |
 | Авторизация     | [Вход](docs/verification/signal-auth/login.png) |
-
-![Входящие заявки](docs/verification/signal/dashboard.png)
 
 Поведение медной волны описано в [документации интерфейса](docs/signal.md).
 Согласование Tailwind и shadcn описано в [документации сборки](docs/tailwind-vite.md).
