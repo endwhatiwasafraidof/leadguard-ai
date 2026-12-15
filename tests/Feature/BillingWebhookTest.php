@@ -75,8 +75,11 @@ test('demo checkout creates payment using server price and activates chosen plan
     $payment = Payment::firstOrFail();
     expect($payment->amount)->toBe('1990.00')->and($payment->status)->toBe('pending')
         ->and($payment->workspace_id)->toBe($this->workspace->id)->and(Str::isUuid($payment->idempotency_key))->toBeTrue();
-    $this->get($payment->confirmation_url)->assertOk()->assertInertia(fn (Assert $page): Assert => $page->component('Billing/DemoCheckout')->where('payment.plan', 'pro'));
+    $this->get($payment->confirmation_url)->assertOk()->assertInertia(fn (Assert $page): Assert => $page
+        ->component('Billing/DemoCheckout')->where('payment.plan', 'pro')->where('canConfirm', true));
     $this->post(route('billing.demo.confirm', $payment))->assertRedirect(route('billing.index'));
+    $this->get($payment->confirmation_url)->assertInertia(fn (Assert $page): Assert => $page
+        ->where('payment.status', 'succeeded')->where('canConfirm', false));
     $active = Subscription::where('status', 'active')->firstOrFail();
     expect($active->plan)->toBe('pro')->and($active->leads_limit)->toBe(500)->and($active->leads_used)->toBe(0)
         ->and($active->auto_renew)->toBeFalse()->and($active->ends_at->diffInDays($active->starts_at, true))->toBe(30.0)
@@ -87,9 +90,17 @@ test('demo checkout creates payment using server price and activates chosen plan
     Http::assertNothingSent();
 })->with(['local', 'testing']);
 
+test('demo checkout hides the confirmation action for an incomplete payment', function (): void {
+    $payment = pendingBillingPayment($this->workspace, 'demo');
+    $payment->update(['external_payment_id' => null]);
+    $this->actingAs($this->user)->get(route('billing.demo', $payment))->assertInertia(fn (Assert $page): Assert => $page
+        ->where('canConfirm', false)->missing('payment.external_payment_id'));
+    Http::assertNothingSent();
+});
+
 test('production demo checkout is unavailable before creating any payment', function (): void {
     simulateBillingEnvironment('production');
-    $this->actingAs($this->user)->get('/billing')->assertOk();
+    $this->actingAs($this->user)->get('/billing')->assertOk()->assertInertia(fn (Assert $page): Assert => $page->where('driver', null));
     $this->withSession(['_token' => 'billing-csrf'])->postJson('/billing/checkout', [
         '_token' => 'billing-csrf', 'plan' => 'pro', 'environment' => 'local', 'test' => false,
     ])->assertUnprocessable()->assertJsonValidationErrors('plan');
@@ -219,6 +230,22 @@ test('duplicate webhook keeps subscription expiry quota and payment timestamp un
     expect($active->fresh()->leads_used)->toBe(12)->and($active->fresh()->leads_limit)->toBe(2500)
         ->and($active->fresh()->ends_at->toISOString())->toBe($endsAt)->and($payment->fresh()->paid_at->toISOString())->toBe($paidAt);
     $this->assertDatabaseCount('subscriptions', 2);
+});
+
+test('billing distinguishes exhausted quota, expiration and no subscription within the workspace', function (): void {
+    $this->freezeTime();
+    $this->subscription->update(['starts_at' => now()->subDay(), 'leads_used' => 50, 'ends_at' => null]);
+    $this->actingAs($this->user)->get('/billing')->assertInertia(fn (Assert $page): Assert => $page
+        ->where('subscription.leads_used', 50)->where('subscription.ends_at', null)->where('expiredPeriod', null));
+
+    $this->subscription->update(['ends_at' => now()]);
+    $this->get('/billing')->assertInertia(fn (Assert $page): Assert => $page
+        ->where('subscription', null)->where('expiredPeriod.plan', 'free')->where('expiredPeriod.ends_at', $this->subscription->fresh()->ends_at->toJSON()));
+
+    $this->subscription->update(['workspace_id' => $this->otherWorkspace->id]);
+    $this->get('/billing')->assertInertia(fn (Assert $page): Assert => $page
+        ->where('subscription', null)->where('expiredPeriod', null));
+    Http::assertNothingSent();
 });
 
 test('billing history and demo confirmation are isolated by workspace', function (): void {

@@ -32,7 +32,10 @@ final class BillingController extends Controller
     {
         $payment = $action->execute($request->user(), $payment);
 
-        return Inertia::render('Billing/DemoCheckout', ['payment' => $payment->only(['id', 'amount', 'currency', 'status']) + ['plan' => $payment->payload['plan']]]);
+        return Inertia::render('Billing/DemoCheckout', [
+            'payment' => $payment->only(['id', 'amount', 'currency', 'status']) + ['plan' => $payment->payload['plan']],
+            'canConfirm' => $payment->status !== 'succeeded' && filled($payment->external_payment_id),
+        ]);
     }
 
     public function confirm(WorkspaceRequest $request, Payment $payment, GetDemoPaymentAction $guard, HandlePaymentWebhookAction $action): RedirectResponse

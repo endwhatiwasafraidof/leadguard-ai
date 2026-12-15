@@ -35,7 +35,10 @@ function Sidebar() {
             </nav>
             <div className="mt-auto">
                 {workspace && <Link href={route('billing.index')} className="mb-4 block rounded-lg px-3 py-4 text-sm hover:bg-raised">
-                    <div className="flex items-center justify-between gap-2"><span>Тариф {planLabel(subscription?.plan ?? workspace.plan)}</span><CreditCard className="size-4 text-ash" /></div>
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="wrap-anywhere">{subscription ? `Тариф ${planLabel(subscription.plan)}` : 'Нет активной подписки'}</span>
+                        <CreditCard className="size-4 shrink-0 text-ash" />
+                    </div>
                     {subscription && <>
                         <progress aria-label="Использованная квота лидов" className="my-2 block h-1.5 w-full overflow-hidden rounded-full bg-line accent-copper [&::-webkit-progress-bar]:bg-line [&::-webkit-progress-value]:bg-copper"
                             value={subscription.leads_used} max={subscription.leads_limit || 1} />
