@@ -10,15 +10,19 @@ type Traversal = Event & {
 
 export function useUnsavedChanges(dirty: boolean, saving: boolean, close: () => void) {
     const [pending, setPending] = useState<{ resume?: () => void } | null>(null);
-    const submission = useRef<PendingVisit | null>(null);
+    // A visit may carry credentials. Permit it once without retaining its data.
+    const [submissions] = useState(() => new WeakSet<PendingVisit>());
     const leaving = useRef(false);
 
     useEffect(() => {
-        if (!dirty && !saving) return;
+        if (!dirty && !saving) {
+            leaving.current = false;
+            return;
+        }
 
         const stop = router.on('before', event => {
             const { visit } = event.detail;
-            if (leaving.current || visit.prefetch || visit === submission.current) return;
+            if (leaving.current || visit.prefetch || submissions.delete(visit)) return;
             event.preventDefault();
             if (!saving) setPending({ resume: () => router.visit(visit.url, visit) });
         });
@@ -48,10 +52,10 @@ export function useUnsavedChanges(dirty: boolean, saving: boolean, close: () => 
             window.removeEventListener('beforeunload', warn);
             navigation?.removeEventListener('navigate', traverse);
         };
-    }, [dirty, saving]);
+    }, [dirty, saving, submissions]);
 
     return {
-        allowSubmission: (visit: PendingVisit) => { submission.current = visit; },
+        allowSubmission: (visit: PendingVisit) => { submissions.add(visit); },
         requestClose: () => {
             if (saving || pending) return;
             if (dirty) setPending({});
@@ -61,6 +65,7 @@ export function useUnsavedChanges(dirty: boolean, saving: boolean, close: () => 
         continueEditing: () => setPending(null),
         discard: () => {
             leaving.current = true;
+            setPending(null);
             close();
             pending?.resume?.();
         },

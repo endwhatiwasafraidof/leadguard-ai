@@ -56,7 +56,7 @@ function Sidebar() {
     );
 }
 
-export default function Authenticated({ header, children }: PropsWithChildren<{ header?: ReactNode }>) {
+export default function Authenticated({ header, children, showFlash = true }: PropsWithChildren<{ header?: ReactNode; showFlash?: boolean }>) {
     const { flash } = usePage().props;
     return (
         <div className="signal min-h-dvh bg-graphite text-[#f6f4ee] selection:bg-copper/30 lg:pl-64">
@@ -74,7 +74,7 @@ export default function Authenticated({ header, children }: PropsWithChildren<{ 
             </div>
             {header && <header className="border-b bg-panel"><div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">{header}</div></header>}
             <main id="main">
-                {(flash.success || flash.error) && <div className="mx-auto max-w-7xl space-y-2 px-4 pt-5 sm:px-6 lg:px-8">
+                {showFlash && (flash.success || flash.error) && <div className="mx-auto max-w-7xl space-y-2 px-4 pt-5 sm:px-6 lg:px-8">
                     {flash.success && <p role="status" className="rounded-lg bg-emerald-500/10 p-4 text-sm text-emerald-200">{flash.success}</p>}
                     {flash.error && <p role="alert" className="rounded-lg bg-red-500/10 p-4 text-sm text-red-200">{flash.error}</p>}
                 </div>}

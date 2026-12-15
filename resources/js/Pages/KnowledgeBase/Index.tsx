@@ -5,7 +5,8 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Button } from '@/Components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/Components/ui/dialog';
 import type { KnowledgeCategory, KnowledgeItem, Paginated } from '@/types/models';
-import { categories, categoryKeys, materialFields, useRequestError } from './knowledge';
+import { useRequestError } from '@/hooks/useRequestError';
+import { categories, categoryKeys, materialFields } from './knowledge';
 import { KnowledgeEditor } from './KnowledgeEditor';
 
 type Props = { items: Paginated<KnowledgeItem>; filters: { category: KnowledgeCategory | null } };
