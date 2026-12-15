@@ -8,8 +8,9 @@ import { Label } from '@/Components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/Components/ui/select';
 import { Textarea } from '@/Components/ui/textarea';
 import type { KnowledgeCategory, KnowledgeItem } from '@/types/models';
-import { categories, categoryKeys, materialFields, useRequestError } from './knowledge';
-import { useUnsavedChanges } from './useUnsavedChanges';
+import { useRequestError } from '@/hooks/useRequestError';
+import { useUnsavedChanges } from '@/hooks/useUnsavedChanges';
+import { categories, categoryKeys, materialFields } from './knowledge';
 
 type EditorProps = {
     item: KnowledgeItem | null;
