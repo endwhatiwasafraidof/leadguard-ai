@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToWorkspace;
@@ -31,6 +33,11 @@ class Payment extends Model
             'payload' => 'array',
             'paid_at' => 'datetime',
         ];
+    }
+
+    public function canConfirmDemo(): bool
+    {
+        return $this->status !== 'succeeded' && filled($this->external_payment_id);
     }
 
     public function subscription(): BelongsTo

@@ -16,39 +16,39 @@ final class HandlePaymentWebhookAction
 {
     public function __construct(private readonly PaymentGatewayInterface $gateway) {}
 
-    public function execute(string $externalPaymentId): void
+    public function execute(string $externalPaymentId): bool
     {
         // Jobs queued before an environment or driver switch must obey the worker's current policy.
         $driver = BillingEnvironment::enabledDriver();
         if ($driver === null) {
-            return;
+            return false;
         }
 
         $payment = Payment::withoutGlobalScope('workspace')->where('provider', $driver)
             ->where('external_payment_id', $externalPaymentId)->first();
         if ($payment === null || $payment->status === 'succeeded'
             || $payment->provider !== $driver || $payment->external_payment_id !== $externalPaymentId) {
-            return;
+            return false;
         }
         // Only provider data can confirm payment; never trust amounts or tenant IDs in a webhook.
         $verified = $this->gateway->fetch($externalPaymentId);
         if ($driver === 'yookassa' && ! BillingEnvironment::allowsTestPayments() && ($verified['test'] ?? null) !== false) {
-            return;
+            return false;
         }
         if (($verified['id'] ?? null) !== $externalPaymentId || ($verified['status'] ?? null) !== 'succeeded' || ($verified['paid'] ?? false) !== true) {
-            return;
+            return false;
         }
         if (($verified['amount']['value'] ?? null) !== $payment->amount || ($verified['amount']['currency'] ?? null) !== $payment->currency) {
             throw new RuntimeException('Payment amount mismatch.');
         }
 
-        DB::transaction(function () use ($payment): void {
+        return DB::transaction(function () use ($payment): bool {
             $workspace = Workspace::whereKey($payment->workspace_id)->lockForUpdate()->firstOrFail();
             $locked = Payment::withoutGlobalScope('workspace')->where('workspace_id', $workspace->id)->whereKey($payment->id)->lockForUpdate()->firstOrFail();
             if ($locked->status === 'succeeded'
                 || $locked->provider !== $payment->provider || $locked->external_payment_id !== $payment->external_payment_id
                 || $locked->amount !== $payment->amount || $locked->currency !== $payment->currency) {
-                return;
+                return false;
             }
             $oldSubscriptions = Subscription::withoutGlobalScope('workspace')->where('workspace_id', $workspace->id)->where('status', 'active')->lockForUpdate()->get();
             foreach ($oldSubscriptions as $old) {
@@ -61,6 +61,8 @@ final class HandlePaymentWebhookAction
             ]);
             $locked->update(['status' => 'succeeded', 'paid_at' => now(), 'subscription_id' => $subscription->id]);
             $workspace->update(['plan' => $subscription->plan]);
+
+            return true;
         });
     }
 }
