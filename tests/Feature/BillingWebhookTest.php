@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\Billing\CreateSubscriptionPaymentAction;
 use App\Actions\Billing\HandlePaymentWebhookAction;
+use App\Contracts\PaymentGatewayInterface;
 use App\Jobs\ProcessPaymentWebhookJob;
 use App\Models\Payment;
 use App\Models\Subscription;
@@ -75,8 +76,11 @@ test('demo checkout creates payment using server price and activates chosen plan
     $payment = Payment::firstOrFail();
     expect($payment->amount)->toBe('1990.00')->and($payment->status)->toBe('pending')
         ->and($payment->workspace_id)->toBe($this->workspace->id)->and(Str::isUuid($payment->idempotency_key))->toBeTrue();
-    $this->get($payment->confirmation_url)->assertOk()->assertInertia(fn (Assert $page): Assert => $page->component('Billing/DemoCheckout')->where('payment.plan', 'pro'));
+    $this->get($payment->confirmation_url)->assertOk()->assertInertia(fn (Assert $page): Assert => $page
+        ->component('Billing/DemoCheckout')->where('payment.plan', 'pro')->where('canConfirm', true));
     $this->post(route('billing.demo.confirm', $payment))->assertRedirect(route('billing.index'));
+    $this->get($payment->confirmation_url)->assertInertia(fn (Assert $page): Assert => $page
+        ->where('payment.status', 'succeeded')->where('canConfirm', false));
     $active = Subscription::where('status', 'active')->firstOrFail();
     expect($active->plan)->toBe('pro')->and($active->leads_limit)->toBe(500)->and($active->leads_used)->toBe(0)
         ->and($active->auto_renew)->toBeFalse()->and($active->ends_at->diffInDays($active->starts_at, true))->toBe(30.0)
@@ -87,9 +91,112 @@ test('demo checkout creates payment using server price and activates chosen plan
     Http::assertNothingSent();
 })->with(['local', 'testing']);
 
+test('demo checkout hides the confirmation action for an incomplete payment', function (): void {
+    $payment = pendingBillingPayment($this->workspace, 'demo');
+    $payment->update(['external_payment_id' => null]);
+    $this->actingAs($this->user)->get(route('billing.demo', $payment))->assertInertia(fn (Assert $page): Assert => $page
+        ->where('canConfirm', false)->missing('payment.external_payment_id'));
+    Http::assertNothingSent();
+});
+
+test('direct demo POST without an external ID never calls the gateway or changes quota', function (?string $externalId): void {
+    $payment = pendingBillingPayment($this->workspace, 'demo');
+    $payment->update(['external_payment_id' => $externalId]);
+    $gateway = Mockery::mock(PaymentGatewayInterface::class);
+    $gateway->shouldNotReceive('fetch', 'create');
+    app()->instance(PaymentGatewayInterface::class, $gateway);
+
+    $this->actingAs($this->user)->post(route('billing.demo.confirm', $payment))
+        ->assertRedirect(route('billing.index'))->assertSessionMissing('success')
+        ->assertSessionHas('error', 'У платежа нет внешнего идентификатора. Подтверждение недоступно.');
+    assertBillingUnchanged($payment, $this->subscription);
+    Http::assertNothingSent();
+})->with([null, '', '   ']);
+
+test('direct demo POST activates once and reports a repeat without resetting consumed quota', function (): void {
+    $payment = pendingBillingPayment($this->workspace, 'demo');
+    $gateway = Mockery::mock(PaymentGatewayInterface::class);
+    $gateway->shouldReceive('fetch')->once()->with($payment->external_payment_id)->andReturn([
+        'id' => $payment->external_payment_id, 'paid' => true, 'status' => 'succeeded',
+        'amount' => ['value' => '1990.00', 'currency' => 'RUB'],
+    ]);
+    app()->instance(PaymentGatewayInterface::class, $gateway);
+    $this->actingAs($this->user)->post(route('billing.demo.confirm', $payment))
+        ->assertRedirect(route('billing.index'))
+        ->assertSessionHas('success', 'Демо-оплата подтверждена. Тариф активирован на 30 дней.');
+    $active = $payment->fresh()->subscription;
+    expect($active->plan)->toBe('pro')->and($active->leads_limit)->toBe(500)->and($active->leads_used)->toBe(0);
+    $active->update(['leads_used' => 37]);
+    $original = $active->fresh()->getAttributes();
+    $paid = $payment->fresh()->getAttributes();
+    $this->travel(2)->days();
+    $this->post(route('billing.demo.confirm', $payment))
+        ->assertRedirect(route('billing.index'))
+        ->assertSessionHas('success', 'Этот платёж уже был подтверждён. Повторная активация не выполнялась.');
+    expect($active->fresh()->getAttributes())->toBe($original)
+        ->and($payment->fresh()->getAttributes())->toBe($paid)
+        ->and($this->subscription->fresh()->status)->toBe('canceled');
+    $this->assertDatabaseCount('subscriptions', 2);
+    Http::assertNothingSent();
+});
+
+test('direct demo POST never reports activation when provider verification fails', function (array $invalid): void {
+    $payment = pendingBillingPayment($this->workspace, 'demo');
+    $gateway = Mockery::mock(PaymentGatewayInterface::class);
+    $gateway->shouldReceive('fetch')->once()->with($payment->external_payment_id)->andReturn(array_replace_recursive([
+        'id' => $payment->external_payment_id, 'paid' => true, 'status' => 'succeeded',
+        'amount' => ['value' => '1990.00', 'currency' => 'RUB'],
+    ], $invalid));
+    app()->instance(PaymentGatewayInterface::class, $gateway);
+    $this->actingAs($this->user)->post(route('billing.demo.confirm', $payment))
+        ->assertRedirect(route('billing.index'))->assertSessionMissing('success')
+        ->assertSessionHas('error', 'Оплата не подтверждена. Подписка не активирована.');
+    assertBillingUnchanged($payment, $this->subscription);
+    Http::assertNothingSent();
+})->with([
+    [['id' => 'wrong-id']], [['paid' => false]], [['status' => 'pending']],
+    [['amount' => ['value' => '1.00']]], [['amount' => ['currency' => 'USD']]],
+]);
+
+test('demo status other than succeeded is verified before activation', function (string $status): void {
+    $payment = pendingBillingPayment($this->workspace, 'demo');
+    $payment->update(['status' => $status]);
+    $this->actingAs($this->user)->get(route('billing.demo', $payment))
+        ->assertInertia(fn (Assert $page): Assert => $page->where('canConfirm', true));
+    $this->post(route('billing.demo.confirm', $payment))
+        ->assertRedirect(route('billing.index'))
+        ->assertSessionHas('success', 'Демо-оплата подтверждена. Тариф активирован на 30 дней.');
+    expect($payment->fresh()->status)->toBe('succeeded')->and($payment->fresh()->subscription->leads_used)->toBe(0);
+    $this->assertDatabaseCount('subscriptions', 2);
+    Http::assertNothingSent();
+})->with(['pending', 'canceled', 'waiting_for_capture']);
+
+test('direct demo POST rejects foreign workspace production and other provider before gateway access', function (string $restriction): void {
+    $payment = pendingBillingPayment($this->workspace, 'demo');
+    if ($restriction === 'workspace') {
+        $payment->update(['workspace_id' => $this->otherWorkspace->id]);
+    } elseif ($restriction === 'production') {
+        simulateBillingEnvironment('production');
+        $this->withSession(['_token' => 'csrf'])->withHeader('X-CSRF-TOKEN', 'csrf');
+    } else {
+        $payment->update(['provider' => 'yookassa']);
+    }
+    $gateway = Mockery::mock(PaymentGatewayInterface::class);
+    $gateway->shouldNotReceive('fetch', 'create');
+    app()->instance(PaymentGatewayInterface::class, $gateway);
+    $before = Payment::withoutGlobalScopes()->findOrFail($payment->id)->getAttributes();
+    $this->actingAs($this->user)->post(route('billing.demo.confirm', $payment))->assertNotFound();
+    expect(Payment::withoutGlobalScopes()->findOrFail($payment->id)->getAttributes())->toBe($before)
+        ->and($this->subscription->fresh()->leads_used)->toBe(20)
+        ->and($this->subscription->fresh()->status)->toBe('active')
+        ->and($this->workspace->fresh()->plan)->toBe('free');
+    $this->assertDatabaseCount('subscriptions', 1);
+    Http::assertNothingSent();
+})->with(['workspace', 'production', 'provider']);
+
 test('production demo checkout is unavailable before creating any payment', function (): void {
     simulateBillingEnvironment('production');
-    $this->actingAs($this->user)->get('/billing')->assertOk();
+    $this->actingAs($this->user)->get('/billing')->assertOk()->assertInertia(fn (Assert $page): Assert => $page->where('driver', null));
     $this->withSession(['_token' => 'billing-csrf'])->postJson('/billing/checkout', [
         '_token' => 'billing-csrf', 'plan' => 'pro', 'environment' => 'local', 'test' => false,
     ])->assertUnprocessable()->assertJsonValidationErrors('plan');
@@ -219,6 +326,22 @@ test('duplicate webhook keeps subscription expiry quota and payment timestamp un
     expect($active->fresh()->leads_used)->toBe(12)->and($active->fresh()->leads_limit)->toBe(2500)
         ->and($active->fresh()->ends_at->toISOString())->toBe($endsAt)->and($payment->fresh()->paid_at->toISOString())->toBe($paidAt);
     $this->assertDatabaseCount('subscriptions', 2);
+});
+
+test('billing distinguishes exhausted quota, expiration and no subscription within the workspace', function (): void {
+    $this->freezeTime();
+    $this->subscription->update(['starts_at' => now()->subDay(), 'leads_used' => 50, 'ends_at' => null]);
+    $this->actingAs($this->user)->get('/billing')->assertInertia(fn (Assert $page): Assert => $page
+        ->where('subscription.leads_used', 50)->where('subscription.ends_at', null)->where('expiredPeriod', null));
+
+    $this->subscription->update(['ends_at' => now()]);
+    $this->get('/billing')->assertInertia(fn (Assert $page): Assert => $page
+        ->where('subscription', null)->where('expiredPeriod.plan', 'free')->where('expiredPeriod.ends_at', $this->subscription->fresh()->ends_at->toJSON()));
+
+    $this->subscription->update(['workspace_id' => $this->otherWorkspace->id]);
+    $this->get('/billing')->assertInertia(fn (Assert $page): Assert => $page
+        ->where('subscription', null)->where('expiredPeriod', null));
+    Http::assertNothingSent();
 });
 
 test('billing history and demo confirmation are isolated by workspace', function (): void {

@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Actions\Billing\CreateSubscriptionPaymentAction;
+use App\Actions\Billing\ConfirmDemoPaymentAction;
 use App\Actions\Billing\GetBillingPageAction;
 use App\Actions\Billing\GetDemoPaymentAction;
-use App\Actions\Billing\HandlePaymentWebhookAction;
 use App\Http\Requests\CheckoutRequest;
 use App\Http\Requests\WorkspaceRequest;
 use App\Models\Payment;
@@ -32,14 +32,14 @@ final class BillingController extends Controller
     {
         $payment = $action->execute($request->user(), $payment);
 
-        return Inertia::render('Billing/DemoCheckout', ['payment' => $payment->only(['id', 'amount', 'currency', 'status']) + ['plan' => $payment->payload['plan']]]);
+        return Inertia::render('Billing/DemoCheckout', [
+            'payment' => $payment->only(['id', 'amount', 'currency', 'status']) + ['plan' => $payment->payload['plan']],
+            'canConfirm' => $payment->canConfirmDemo(),
+        ]);
     }
 
-    public function confirm(WorkspaceRequest $request, Payment $payment, GetDemoPaymentAction $guard, HandlePaymentWebhookAction $action): RedirectResponse
+    public function confirm(WorkspaceRequest $request, Payment $payment, ConfirmDemoPaymentAction $action): RedirectResponse
     {
-        $payment = $guard->execute($request->user(), $payment);
-        $action->execute($payment->external_payment_id);
-
-        return to_route('billing.index')->with('success', 'Демо-оплата подтверждена. Тариф активирован на 30 дней.');
+        return to_route('billing.index')->with($action->execute($request->user(), $payment));
     }
 }
