@@ -13,7 +13,7 @@ const navigation = [
     { name: 'knowledge-base.index', label: 'База знаний', icon: BookOpen },
     { name: 'integrations.telegram.index', label: 'Telegram', icon: Send },
     { name: 'billing.index', label: 'Тариф и оплата', icon: CreditCard },
-    { name: 'profile.edit', label: 'Настройки профиля', icon: Settings2 },
+    { name: 'profile.edit', label: 'Профиль и компания', icon: Settings2 },
 ];
 
 function Sidebar() {
@@ -50,7 +50,7 @@ function Sidebar() {
                         <Initials name={user.name} /><span className="truncate">{user.name}</span><ChevronsUpDown className="ml-auto size-4 shrink-0 text-ash" />
                     </MenuButton>
                     <MenuItems className="absolute inset-x-0 bottom-full z-10 rounded-xl border bg-raised p-1 text-sm shadow-lg">
-                        <MenuItem><Link href={route('profile.edit')} className="flex gap-2 rounded-lg p-3 data-focus:bg-line"><Settings2 className="size-4" />Настройки профиля</Link></MenuItem>
+                        <MenuItem><Link href={route('profile.edit')} className="flex gap-2 rounded-lg p-3 data-focus:bg-line"><Settings2 className="size-4" />Профиль и компания</Link></MenuItem>
                         <MenuItem><Link href={route('logout')} method="post" as="button" className="flex w-full gap-2 rounded-lg p-3 data-focus:bg-line"><LogOut className="size-4" />Выйти</Link></MenuItem>
                     </MenuItems>
                 </Menu>
@@ -66,7 +66,7 @@ export default function Authenticated({ header, children, showFlash = true }: Pr
             <a href="#main" className="sr-only focus:not-sr-only">Перейти к содержимому</a>
             <aside className="fixed inset-y-0 left-0 hidden w-64 overflow-y-auto border-r bg-panel lg:block"><Sidebar /></aside>
             <div className="sticky top-0 z-30 flex h-16 items-center justify-between border-b bg-panel px-4 lg:hidden">
-                <Link href="/" aria-label="LeadGuard AI — главная"><ApplicationLogo variant="dark" className="w-36" /></Link>
+                <Link href="/" aria-label="LeadGuard AI — главная" className="min-w-0"><ApplicationLogo variant="dark" className="w-36 max-w-full" /></Link>
                 <Sheet>
                     <SheetTrigger render={<Button variant="ghost" className="h-10 gap-2" />}><MenuIcon />Меню</SheetTrigger>
                     <SheetContent side="left" className="signal gap-0 overflow-y-auto bg-panel data-[side=left]:w-[min(90vw,20rem)]">

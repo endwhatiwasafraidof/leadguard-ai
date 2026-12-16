@@ -1,145 +1,41 @@
-import InputError from '@/Components/InputError';
-import InputLabel from '@/Components/InputLabel';
-import PrimaryButton from '@/Components/PrimaryButton';
-import TextInput from '@/Components/TextInput';
-import { Transition } from '@headlessui/react';
-import { useForm } from '@inertiajs/react';
-import { FormEventHandler, useRef } from 'react';
+import { useState } from 'react';
+import { KeyRound } from 'lucide-react';
+import { AuthField } from '@/Components/AuthFields';
+import { useProfileRequest, type ProfileControls } from '../useProfileRequest';
+import { panel, SectionTitle, SubmitRow } from './FormParts';
 
-export default function UpdatePasswordForm({
-    className = '',
-}: {
-    className?: string;
+export function UpdatePasswordForm({ controls, setDirty }: {
+    controls: ProfileControls; setDirty: (dirty: boolean) => void;
 }) {
-    const passwordInput = useRef<HTMLInputElement>(null);
-    const currentPasswordInput = useRef<HTMLInputElement>(null);
-
-    const {
-        data,
-        setData,
-        errors,
-        put,
-        reset,
-        processing,
-        recentlySuccessful,
-    } = useForm({
-        current_password: '',
-        password: '',
-        password_confirmation: '',
-    });
-
-    const updatePassword: FormEventHandler = (e) => {
-        e.preventDefault();
-
-        put(route('password.update'), {
-            preserveScroll: true,
-            onSuccess: () => reset(),
-            onError: (errors) => {
-                if (errors.password) {
-                    reset('password', 'password_confirmation');
-                    passwordInput.current?.focus();
-                }
-
-                if (errors.current_password) {
-                    reset('current_password');
-                    currentPasswordInput.current?.focus();
-                }
-            },
-        });
-    };
+    const request = useProfileRequest(controls);
+    const [revision, reset] = useState(0);
 
     return (
-        <section className={className}>
-            <header>
-                <h2 className="text-lg font-medium text-zinc-100">
-                    Изменить пароль
-                </h2>
-
-                <p className="mt-1 text-sm text-zinc-400">
-                    Используйте длинный уникальный пароль для защиты аккаунта.
-                </p>
-            </header>
-
-            <form onSubmit={updatePassword} className="mt-6 space-y-6">
-                <div>
-                    <InputLabel
-                        htmlFor="current_password"
-                        value="Текущий пароль"
-                    />
-
-                    <TextInput
-                        id="current_password"
-                        ref={currentPasswordInput}
-                        value={data.current_password}
-                        onChange={(e) =>
-                            setData('current_password', e.target.value)
-                        }
-                        type="password"
-                        className="mt-1 block w-full"
-                        autoComplete="current-password"
-                    />
-
-                    <InputError
-                        message={errors.current_password}
-                        className="mt-2"
-                    />
-                </div>
-
-                <div>
-                    <InputLabel htmlFor="password" value="Новый пароль" />
-
-                    <TextInput
-                        id="password"
-                        ref={passwordInput}
-                        value={data.password}
-                        onChange={(e) => setData('password', e.target.value)}
-                        type="password"
-                        className="mt-1 block w-full"
-                        autoComplete="new-password"
-                    />
-
-                    <InputError message={errors.password} className="mt-2" />
-                </div>
-
-                <div>
-                    <InputLabel
-                        htmlFor="password_confirmation"
-                        value="Подтверждение пароля"
-                    />
-
-                    <TextInput
-                        id="password_confirmation"
-                        value={data.password_confirmation}
-                        onChange={(e) =>
-                            setData('password_confirmation', e.target.value)
-                        }
-                        type="password"
-                        className="mt-1 block w-full"
-                        autoComplete="new-password"
-                    />
-
-                    <InputError
-                        message={errors.password_confirmation}
-                        className="mt-2"
-                    />
-                </div>
-
-                <div className="flex items-center gap-4">
-                    <PrimaryButton disabled={processing}>Сохранить</PrimaryButton>
-
-                    <Transition
-                        show={recentlySuccessful}
-                        enter="transition ease-in-out"
-                        enterFrom="opacity-0"
-                        leave="transition ease-in-out"
-                        leaveTo="opacity-0"
-                    >
-                        <p className="text-sm text-zinc-400">
-                            Сохранено.
-                        </p>
-                    </Transition>
-                </div>
-            </form>
-        </section>
+        <form ref={request.form} className={panel} onChange={event => {
+            setDirty(Array.from(event.currentTarget.querySelectorAll('input')).some(input => input.value !== ''));
+            if (event.target instanceof HTMLInputElement) request.clear(event.target.name);
+        }} onSubmit={event => {
+            event.preventDefault();
+            const fields = new FormData(event.currentTarget);
+            request.submit('put', route('password.update'), {
+                current_password: String(fields.get('current_password')),
+                password: String(fields.get('password')),
+                password_confirmation: String(fields.get('password_confirmation')),
+            }, 'Пароль изменён', undefined, () => {
+                reset(value => value + 1);
+                setDirty(false);
+            });
+        }}>
+            <SectionTitle icon={KeyRound} text="Безопасность" />
+            <div key={revision} className="space-y-5">
+                <AuthField type="password" name="current_password" label="Текущий пароль"
+                    autoComplete="current-password" disabled={request.sending} error={request.errors.current_password} />
+                <AuthField type="password" name="password" label="Новый пароль"
+                    autoComplete="new-password" disabled={request.sending} error={request.errors.password} />
+                <AuthField type="password" name="password_confirmation" label="Повторите новый пароль"
+                    autoComplete="new-password" disabled={request.sending} error={request.errors.password_confirmation} />
+            </div>
+            <SubmitRow {...request} label="Изменить пароль" disabled={controls.busy} />
+        </form>
     );
 }

@@ -1,118 +1,49 @@
-import InputError from '@/Components/InputError';
-import InputLabel from '@/Components/InputLabel';
-import PrimaryButton from '@/Components/PrimaryButton';
-import TextInput from '@/Components/TextInput';
-import { Transition } from '@headlessui/react';
-import { Link, useForm, usePage } from '@inertiajs/react';
-import { FormEventHandler } from 'react';
+import { usePage } from '@inertiajs/react';
+import { UserRound } from 'lucide-react';
+import { AuthField } from '@/Components/AuthFields';
+import { Button } from '@/Components/ui/button';
+import { useProfileRequest, type ProfileControls } from '../useProfileRequest';
+import { hint, panel, SectionTitle, SubmitRow } from './FormParts';
 
-export default function UpdateProfileInformation({
-    mustVerifyEmail,
-    status,
-    className = '',
-}: {
-    mustVerifyEmail: boolean;
-    status?: string;
-    className?: string;
+type Personal = { name: string; email: string };
+
+export function UpdateProfileInformationForm({ controls, draft, change, dirty, mustVerifyEmail, status }: {
+    controls: ProfileControls; draft: Personal | null; change: (value: Personal | null) => void;
+    dirty: boolean; mustVerifyEmail: boolean; status?: string;
 }) {
-    const user = usePage().props.auth.user;
-
-    const { data, setData, patch, errors, processing, recentlySuccessful } =
-        useForm({
-            name: user.name,
-            email: user.email,
-        });
-
-    const submit: FormEventHandler = (e) => {
-        e.preventDefault();
-
-        patch(route('profile.update'));
-    };
+    const { auth: { user } } = usePage().props;
+    const values = draft ?? { name: user.name, email: user.email };
+    const request = useProfileRequest(controls);
+    function edit(field: keyof Personal, value: string) {
+        request.clear(field);
+        change({ ...values, [field]: value });
+    }
 
     return (
-        <section className={className}>
-            <header>
-                <h2 className="text-lg font-medium text-zinc-100">
-                    Данные профиля
-                </h2>
-
-                <p className="mt-1 text-sm text-zinc-400">
-                    Измените имя и электронную почту вашего аккаунта.
-                </p>
-            </header>
-
-            <form onSubmit={submit} className="mt-6 space-y-6">
-                <div>
-                    <InputLabel htmlFor="name" value="Имя" />
-
-                    <TextInput
-                        id="name"
-                        className="mt-1 block w-full"
-                        value={data.name}
-                        onChange={(e) => setData('name', e.target.value)}
-                        required
-                        isFocused
-                        autoComplete="name"
-                    />
-
-                    <InputError className="mt-2" message={errors.name} />
+        <form ref={request.form} className={panel} onSubmit={event => {
+            event.preventDefault();
+            if (dirty) request.submit('patch', route('profile.update'), values, 'Данные сохранены', () => change(null));
+        }}>
+            <SectionTitle icon={UserRound} text="Личные данные" />
+            <AuthField name="name" label="Имя" autoComplete="name" maxLength={255}
+                value={values.name} onChange={event => edit('name', event.target.value)}
+                disabled={request.sending} error={request.errors.name} />
+            <AuthField name="email" label="Электронная почта" type="email" autoComplete="username" maxLength={255}
+                value={values.email} onChange={event => edit('email', event.target.value)}
+                disabled={request.sending} error={request.errors.email} />
+            {mustVerifyEmail && (
+                <div className={hint}>
+                    {user.email_verified_at ? 'Почта подтверждена' : <>
+                        <p>Почта не подтверждена</p>
+                        <Button type="button" variant="link" className="h-auto px-0 whitespace-normal"
+                            disabled={dirty || controls.busy} onClick={() => request.submit('post', route('verification.send'), {})}>
+                            Запросить письмо ещё раз
+                        </Button>
+                        {status === 'verification-link-sent' && <p role="status">Запрос принят. Проверьте почту.</p>}
+                    </>}
                 </div>
-
-                <div>
-                    <InputLabel htmlFor="email" value="Электронная почта" />
-
-                    <TextInput
-                        id="email"
-                        type="email"
-                        className="mt-1 block w-full"
-                        value={data.email}
-                        onChange={(e) => setData('email', e.target.value)}
-                        required
-                        autoComplete="username"
-                    />
-
-                    <InputError className="mt-2" message={errors.email} />
-                </div>
-
-                {mustVerifyEmail && user.email_verified_at === null && (
-                    <div>
-                        <p className="mt-2 text-sm text-zinc-100">
-                            Your email address is unverified.
-                            <Link
-                                href={route('verification.send')}
-                                method="post"
-                                as="button"
-                                className="rounded-md text-sm text-zinc-400 underline hover:text-zinc-100 focus:outline-hidden focus:ring-2 focus:ring-orange-500 focus:ring-offset-2 ring-offset-zinc-950"
-                            >
-                                Click here to re-send the verification email.
-                            </Link>
-                        </p>
-
-                        {status === 'verification-link-sent' && (
-                            <div className="mt-2 text-sm font-medium text-green-600">
-                                A new verification link has been sent to your
-                                email address.
-                            </div>
-                        )}
-                    </div>
-                )}
-
-                <div className="flex items-center gap-4">
-                    <PrimaryButton disabled={processing}>Сохранить</PrimaryButton>
-
-                    <Transition
-                        show={recentlySuccessful}
-                        enter="transition ease-in-out"
-                        enterFrom="opacity-0"
-                        leave="transition ease-in-out"
-                        leaveTo="opacity-0"
-                    >
-                        <p className="text-sm text-zinc-400">
-                            Сохранено.
-                        </p>
-                    </Transition>
-                </div>
-            </form>
-        </section>
+            )}
+            <SubmitRow {...request} label="Сохранить данные" disabled={!dirty || controls.busy} />
+        </form>
     );
 }

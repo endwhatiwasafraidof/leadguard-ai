@@ -1,8 +1,13 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers;
 
+use App\Actions\Profile\UpdateWorkspaceNameAction;
+use App\Http\Requests\DeleteProfileRequest;
 use App\Http\Requests\ProfileUpdateRequest;
+use App\Http\Requests\UpdateWorkspaceNameRequest;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -40,15 +45,15 @@ class ProfileController extends Controller
         return Redirect::route('profile.edit');
     }
 
-    /**
-     * Delete the user's account.
-     */
-    public function destroy(Request $request): RedirectResponse
+    public function updateWorkspace(UpdateWorkspaceNameRequest $request, UpdateWorkspaceNameAction $action): RedirectResponse
     {
-        $request->validate([
-            'password' => ['required', 'current_password'],
-        ]);
+        $action->execute($request->user(), $request->validated('name'));
 
+        return Redirect::route('profile.edit');
+    }
+
+    public function destroy(DeleteProfileRequest $request): RedirectResponse
+    {
         $user = $request->user();
 
         Auth::logout();
