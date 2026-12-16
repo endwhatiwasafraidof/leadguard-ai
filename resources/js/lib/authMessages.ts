@@ -2,6 +2,7 @@
 const messages = new Map([
     ['These credentials do not match our records.', 'Неверная почта или пароль.'],
     ['The provided password is incorrect.', 'Неверный пароль.'],
+    ['The password is incorrect.', 'Неверный текущий пароль.'],
     ['Your password has been reset.', 'Пароль изменён. Войдите с новым паролем.'],
     ['We have emailed your password reset link.', 'Запрос принят. Проверьте почту и папку «Спам».'],
     ['Please wait before retrying.', 'Подождите немного перед повторным запросом.'],

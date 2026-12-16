@@ -40,7 +40,8 @@ export function AuthField({ name, label, error, type = 'text', ...props }: Field
                 />
                 {password && (
                     <button type="button" aria-controls={name} disabled={props.disabled}
-                        aria-label={name === 'password_confirmation' ? toggle + ' в поле подтверждения' : toggle}
+                        aria-label={name === 'password_confirmation' ? toggle + ' в поле подтверждения'
+                            : name === 'current_password' || name === 'delete_password' ? toggle + ' для подтверждения личности' : toggle}
                         className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-lg text-ash transition-colors hover:text-white disabled:opacity-50"
                         onMouseDown={event => {
                             if (document.activeElement?.id === name) event.preventDefault();
