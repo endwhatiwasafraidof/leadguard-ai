@@ -21,7 +21,7 @@ const choices: (LeadTemperature | null)[] = [null, 'hot', 'warm', 'cold', 'spam'
 const columns = 'grid min-w-0 items-center gap-x-4 gap-y-3 sm:grid-cols-[minmax(0,1fr)_9rem] xl:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)_9rem]';
 
 export default function Dashboard() {
-    const { metrics, leads, filters, telegram, subscription } = usePage<DashboardProps>().props;
+    const { metrics, leads, filters, telegram, subscription, auth: { user } } = usePage<DashboardProps>().props;
     const [search, setSearch] = useState(filters.search);
     const [selectedId, setSelectedId] = useState<number | null>(null);
     const [saving, setSaving] = useState<number | null>(null);
@@ -87,7 +87,9 @@ export default function Dashboard() {
                     ))}
                 </dl>
                 {telegram && !telegram.active && <p className="mb-5 text-sm text-ash">Бот не подключён. <Link className="text-copper underline" href={route('integrations.telegram.index')}>Настроить Telegram</Link></p>}
-                {quotaEmpty && <p className="mb-5 text-sm text-ash">{subscription ? 'Квота новых лидов исчерпана.' : 'Нет активной подписки.'} <Link className="text-copper underline" href={route('billing.index')}>Посмотреть тарифы</Link></p>}
+                {quotaEmpty && <p className="mb-5 text-sm text-ash">{subscription ? 'Квота новых лидов исчерпана.' : 'Нет активной подписки.'} {user.role === 'owner'
+                    ? <Link className="text-copper underline" href={route('billing.index')}>Посмотреть тарифы</Link>
+                    : 'Обратитесь к владельцу компании.'}</p>}
                 <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
                     <div className="flex flex-wrap gap-1" role="group" aria-label="Температура лида">
                         {choices.map(temp => (

@@ -14,7 +14,7 @@ final class GetBillingPageAction
     /** @return array<string, mixed> */
     public function execute(User $user): array
     {
-        abort_unless($user->workspace_id !== null, 403);
+        abort_unless($user->workspace_id !== null && $user->isOwner(), 403);
 
         // Shared props contain only the current period. Keep past usage out of the available quota.
         $now = now();

@@ -18,6 +18,7 @@ const navigation = [
 
 function Sidebar() {
     const { workspace, subscription, auth: { user } } = usePage().props;
+    const owner = user.role === 'owner' && workspace !== null;
     return (
         <div className="flex min-h-full flex-col px-4 py-6">
             <Link href="/" aria-label="LeadGuard AI — главная" className="ml-2 w-fit"><ApplicationLogo variant="dark" className="w-40" /></Link>
@@ -26,7 +27,7 @@ function Sidebar() {
                 <p className="text-sm leading-5 font-medium wrap-anywhere">{workspace.name}</p>
             </div>}
             <nav aria-label="Навигация кабинета" className="my-6 space-y-1">
-                {navigation.map(({ name, label, icon: Icon }) => (
+                {navigation.filter(item => owner || !['integrations.telegram.index', 'billing.index'].includes(item.name)).map(({ name, label, icon: Icon }) => (
                     <Link key={name} href={route(name)} aria-current={route().current(name) ? 'page' : undefined}
                         className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium text-ash transition-colors hover:bg-raised hover:text-white aria-[current=page]:bg-[#382b22] aria-[current=page]:text-copper">
                         <Icon className="size-[18px]" />{label}
@@ -34,7 +35,7 @@ function Sidebar() {
                 ))}
             </nav>
             <div className="mt-auto">
-                {workspace && <Link href={route('billing.index')} className="mb-4 block rounded-lg px-3 py-4 text-sm hover:bg-raised">
+                {owner && <Link href={route('billing.index')} className="mb-4 block rounded-lg px-3 py-4 text-sm hover:bg-raised">
                     <div className="flex items-center justify-between gap-2">
                         <span className="wrap-anywhere">{subscription ? `Тариф ${planLabel(subscription.plan)}` : 'Нет активной подписки'}</span>
                         <CreditCard className="size-4 shrink-0 text-ash" />

@@ -9,7 +9,7 @@ use App\Actions\Billing\ConfirmDemoPaymentAction;
 use App\Actions\Billing\GetBillingPageAction;
 use App\Actions\Billing\GetDemoPaymentAction;
 use App\Http\Requests\CheckoutRequest;
-use App\Http\Requests\WorkspaceRequest;
+use App\Http\Requests\OwnerWorkspaceRequest;
 use App\Models\Payment;
 use Illuminate\Http\RedirectResponse;
 use Inertia\Inertia;
@@ -18,7 +18,7 @@ use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 final class BillingController extends Controller
 {
-    public function index(WorkspaceRequest $request, GetBillingPageAction $action): Response
+    public function index(OwnerWorkspaceRequest $request, GetBillingPageAction $action): Response
     {
         return Inertia::render('Billing/Index', $action->execute($request->user()));
     }
@@ -28,7 +28,7 @@ final class BillingController extends Controller
         return Inertia::location($action->execute($request->user(), $request->validated('plan')));
     }
 
-    public function demo(WorkspaceRequest $request, Payment $payment, GetDemoPaymentAction $action): Response
+    public function demo(OwnerWorkspaceRequest $request, Payment $payment, GetDemoPaymentAction $action): Response
     {
         $payment = $action->execute($request->user(), $payment);
 
@@ -38,7 +38,7 @@ final class BillingController extends Controller
         ]);
     }
 
-    public function confirm(WorkspaceRequest $request, Payment $payment, ConfirmDemoPaymentAction $action): RedirectResponse
+    public function confirm(OwnerWorkspaceRequest $request, Payment $payment, ConfirmDemoPaymentAction $action): RedirectResponse
     {
         return to_route('billing.index')->with($action->execute($request->user(), $payment));
     }

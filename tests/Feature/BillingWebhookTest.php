@@ -22,7 +22,7 @@ beforeEach(function (): void {
     Http::preventStrayRequests();
     $this->workspace = Workspace::create(['name' => 'A', 'slug' => 'a']);
     $this->otherWorkspace = Workspace::create(['name' => 'B', 'slug' => 'b']);
-    $this->user = User::factory()->create(['workspace_id' => $this->workspace->id]);
+    $this->user = User::factory()->create(['workspace_id' => $this->workspace->id, 'role' => 'owner']);
     $this->subscription = Subscription::create(['workspace_id' => $this->workspace->id, 'plan' => 'free', 'status' => 'active', 'leads_limit' => 50, 'leads_used' => 20, 'starts_at' => now(), 'ends_at' => now()->addDays(30)]);
     $this->event = fn (string $id): array => ['type' => 'notification', 'event' => 'payment.succeeded', 'object' => ['id' => $id, 'status' => 'succeeded']];
 });

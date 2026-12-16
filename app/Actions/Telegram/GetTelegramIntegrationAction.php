@@ -11,7 +11,7 @@ final class GetTelegramIntegrationAction
 {
     public function execute(User $user): ?TelegramIntegration
     {
-        abort_unless($user->workspace_id !== null, 403);
+        abort_unless($user->workspace_id !== null && $user->isOwner(), 403);
 
         return TelegramIntegration::query()->where('workspace_id', $user->workspace_id)->orderBy('id')->first();
     }
