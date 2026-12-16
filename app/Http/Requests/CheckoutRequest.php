@@ -6,7 +6,7 @@ namespace App\Http\Requests;
 
 use Illuminate\Validation\Rule;
 
-final class CheckoutRequest extends WorkspaceRequest
+final class CheckoutRequest extends OwnerWorkspaceRequest
 {
     public function rules(): array
     {

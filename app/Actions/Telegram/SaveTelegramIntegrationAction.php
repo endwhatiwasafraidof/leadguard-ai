@@ -17,7 +17,7 @@ final class SaveTelegramIntegrationAction
     /** @param array{bot_token?: string|null, bot_username?: string|null, manager_chat_id?: string|null, is_active: bool|int|string} $data */
     public function execute(User $user, array $data): void
     {
-        abort_unless($user->workspace_id !== null, 403);
+        abort_unless($user->workspace_id !== null && $user->isOwner(), 403);
 
         DB::transaction(function () use ($user, $data): void {
             // Serialize initial saves for a workspace, including when no integration exists yet.

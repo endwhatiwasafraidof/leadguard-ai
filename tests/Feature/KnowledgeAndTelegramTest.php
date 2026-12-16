@@ -14,7 +14,7 @@ use Inertia\Testing\AssertableInertia as Assert;
 beforeEach(function (): void {
     $this->workspace = Workspace::create(['name' => 'Company A', 'slug' => 'company-a']);
     $this->otherWorkspace = Workspace::create(['name' => 'Company B', 'slug' => 'company-b']);
-    $this->user = User::factory()->create(['workspace_id' => $this->workspace->id]);
+    $this->user = User::factory()->create(['workspace_id' => $this->workspace->id, 'role' => 'owner']);
     $this->itemData = ['title' => 'Consultation', 'category' => 'pricing', 'content' => 'Consultation costs 5000 RUB.', 'is_active' => true, 'sort_order' => 5];
     $this->item = KnowledgeItem::create(['workspace_id' => $this->workspace->id, ...$this->itemData]);
     $this->otherItem = KnowledgeItem::create(['workspace_id' => $this->otherWorkspace->id, ...$this->itemData, 'title' => 'Private prices']);

@@ -18,7 +18,7 @@ final class CreateSubscriptionPaymentAction
 
     public function execute(User $user, string $plan): string
     {
-        abort_unless($user->workspace_id !== null, 403);
+        abort_unless($user->workspace_id !== null && $user->isOwner(), 403);
         $tariff = config('billing.plans.'.$plan);
         abort_unless(in_array($plan, ['pro', 'business'], true) && is_array($tariff), 422);
         $driver = BillingEnvironment::enabledDriver();

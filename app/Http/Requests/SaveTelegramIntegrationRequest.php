@@ -7,7 +7,7 @@ namespace App\Http\Requests;
 use App\Actions\Telegram\GetTelegramIntegrationAction;
 use Illuminate\Validation\Rule;
 
-final class SaveTelegramIntegrationRequest extends WorkspaceRequest
+final class SaveTelegramIntegrationRequest extends OwnerWorkspaceRequest
 {
     protected function prepareForValidation(): void
     {
