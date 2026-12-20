@@ -14,6 +14,7 @@ use App\Models\Workspace;
 use App\Services\Telegram\TelegramBotService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
 final class QualifyLeadAction
@@ -76,11 +77,19 @@ final class QualifyLeadAction
                 'extracted_data' => $result->extractedData, 'last_message_at' => now(),
             ])->save();
 
+            $notifyOwner = ! $simulate && $result->shouldNotifyOwner && ! $wasHandedOff;
+            $alert = $notifyOwner && $integration->manager_chat_id ? [
+                'integration_id' => $integration->id,
+                'chat_id' => $integration->manager_chat_id,
+                'text' => $this->ownerCard($lead),
+            ] : null;
+
             return Message::create([
                 'workspace_id' => $integration->workspace_id, 'lead_id' => $lead->id,
                 'direction' => 'outgoing', 'sender_type' => 'ai', 'content' => $result->replyText,
                 'ai_metadata' => [...$result->metadata, 'incoming_message_id' => $incoming->id,
-                    'delivered' => false, 'simulation' => $simulate, 'notify_owner' => ! $simulate && $result->shouldNotifyOwner && ! $wasHandedOff],
+                    'delivered' => false, 'simulation' => $simulate, 'notify_owner' => $notifyOwner,
+                    'owner_alert' => $alert],
             ]);
         });
 
@@ -103,19 +112,26 @@ final class QualifyLeadAction
                 $metadata['delivered'] = true;
                 $message->update(['ai_metadata' => $metadata]);
             }
-            if (($metadata['notify_owner'] ?? false) && $integration->manager_chat_id && $lead->status !== 'handoff') {
-                $budget = $lead->extracted_data['budget'] ?? null;
-                $card = implode("\n", [
-                    '🔥 Горячий лид', 'Имя: '.($lead->client_name ?? '—'),
-                    'Телефон: '.($lead->phone ?? '—'), 'Username: '.($lead->telegram_username ? '@'.ltrim($lead->telegram_username, '@') : '—'),
-                    'Бюджет: '.(is_scalar($budget) ? (string) $budget : '—'),
-                    'Скоринг: '.$lead->score.'/100', 'Резюме: '.($lead->ai_summary ?? '—'),
-                ]);
-                if (! $this->telegram->sendMessage($integration->bot_token, $integration->manager_chat_id, $card)) {
-                    return false;
-                }
-                $lead->update(['status' => 'handoff']);
+            if (! ($metadata['notify_owner'] ?? false) || $lead->status === 'handoff') {
+                return true;
             }
+
+            // A later analysis may already have replaced every field on this lead.
+            $alert = $metadata['owner_alert'] ?? null;
+            if ($alert === null && array_key_exists('owner_alert', $metadata)) {
+                return true; // No recipient when the analysis was saved.
+            }
+            if (($alert['integration_id'] ?? null) !== $integration->id
+                || ! is_string($alert['chat_id'] ?? null) || $alert['chat_id'] === ''
+                || ! is_string($alert['text'] ?? null) || $alert['text'] === '') {
+                Log::warning('Skipped Telegram owner alert without a matching snapshot.', ['message_id' => $message->id]);
+
+                return true;
+            }
+            if (! $this->telegram->sendMessage($integration->bot_token, $alert['chat_id'], $alert['text'])) {
+                return false;
+            }
+            $lead->update(['status' => 'handoff']);
 
             return true;
         });
@@ -124,5 +140,17 @@ final class QualifyLeadAction
         }
 
         return Lead::withoutGlobalScope('workspace')->where('workspace_id', $integration->workspace_id)->findOrFail($outgoing->lead_id);
+    }
+
+    private function ownerCard(Lead $lead): string
+    {
+        $budget = $lead->extracted_data['budget'] ?? null;
+
+        return implode("\n", [
+            '🔥 Горячий лид', 'Имя: '.($lead->client_name ?? '—'),
+            'Телефон: '.($lead->phone ?? '—'), 'Username: '.($lead->telegram_username ? '@'.ltrim($lead->telegram_username, '@') : '—'),
+            'Бюджет: '.(is_scalar($budget) ? (string) $budget : '—'),
+            'Скоринг: '.$lead->score.'/100', 'Резюме: '.($lead->ai_summary ?? '—'),
+        ]);
     }
 }
