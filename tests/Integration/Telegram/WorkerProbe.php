@@ -22,6 +22,12 @@ final readonly class WorkerProbe implements LeadAnalyzerInterface
     public function install(): void
     {
         app()->instance(LeadAnalyzerInterface::class, $this);
+        // sendMessage has already returned true. Stop before Eloquent writes handoff.
+        Lead::updating(function (Lead $lead): void {
+            if ($lead->isDirty('status') && $lead->status === 'handoff') {
+                $this->barrier('handoff');
+            }
+        });
         DB::connection()->beforeExecuting(function (string $sql): void {
             if (str_contains($sql, 'from `workspaces`') && str_contains($sql, 'for update')) {
                 $this->barrier('lock');
@@ -64,7 +70,7 @@ final readonly class WorkerProbe implements LeadAnalyzerInterface
         $hot = $incomingMessage !== 'B:7:1';
 
         return new LeadAnalysisResult($hot ? 91 : 9, $hot ? 'hot' : 'cold', $hot ? 'qualified' : 'qualifying',
-            null, null, null, $incomingMessage, [], $knowledge.'|'.$incomingMessage, $hot);
+            null, '+12025550123', null, $incomingMessage, [], $knowledge.'|'.$incomingMessage, $hot);
     }
 
     private function record(array $event): void

@@ -69,6 +69,8 @@ class Pipeline:
             lead, = state["leads"]
             _, chat, message_id = spec.split(":")
             assert lead["external_chat_id"] == chat and lead["score"] == (9 if slug == "B" else 91), lead
+            assert lead["phone"] == "+12025550123" and lead["ai_summary"] == specs[-1], lead
+            assert lead["temperature"] == ("cold" if slug == "B" else "hot"), lead
             assert lead["status"] == ("handoff" if complete else "qualified"), lead
             incoming, outgoing = state["messages"][2 * index:2 * index + 2]
             assert incoming["lead_id"] == outgoing["lead_id"] == lead["id"]
@@ -94,6 +96,7 @@ class Pipeline:
             assert event[1:5] == ["POST", url, spec.split(":")[1], f"kb-{slug}|{spec}"], event
         for event in manager:
             assert event[1:4] == ["POST", url, "900"], event
+            assert "+12025550123" in event[4], event
             if specs[0] not in event[4] or "91/100" not in event[4]:
                 self.failures.append(f"{slug}: hot alert must use the triggering analysis {specs[0]} (91/100)")
                 print("FAIL", self.failures[-1], "actual score and summary:",
@@ -124,7 +127,7 @@ class Pipeline:
     def retry(self, slug, mode):
         spec = slug + ":7:1"
         job, = self.call("push", spec)
-        crash = mode == "pause-http"
+        crash = mode in ("pause-http", "pause-handoff")
         if crash:
             with self.worker(mode) as (process, trace):
                 assert self.call("state", slug)["reserved"].keys() == {job}
@@ -140,7 +143,7 @@ class Pipeline:
         state = self.verify(slug, [] if slug == "E" else [spec], events, complete=False,
                             delivered=slug == "FM", queue=1, analyses=[analyze],
                             clients=[] if slug == "E" else [slug != "FC"],
-                            managers=[False] if slug == "FM" else [])
+                            managers={"FM": [False], "GM": [True]}.get(slug, []))
         pending = state["reserved" if crash else "delayed"]
         assert pending.keys() == {job}, pending
         # Redis score is the actual eligibility timestamp. No repush, clock change or queue edits.
@@ -150,10 +153,39 @@ class Pipeline:
         time.sleep(max(0, delay + 0.1))
         events += self.once(job, attempt=2)
         final = self.verify(slug, [spec], events, analyses=[analyze] * (2 if slug == "E" else 1),
-                            clients={"FC": [False, True], "G": [True, True]}.get(slug, [True]),
-                            managers=[False, True] if slug == "FM" else [True])
+                            clients=[True, True] if crash else {"FC": [False, True]}.get(slug, [True]),
+                            managers={"FM": [False, True], "GM": [True, True]}.get(slug, [True]))
         if slug != "E":
+            assert final["leads"][0]["id"] == state["leads"][0]["id"]
             assert [m["id"] for m in final["messages"]] == [m["id"] for m in state["messages"]]
+
+    def competing_manager_retries(self):
+        spec = "MP:7:1"
+        jobs = self.call("push", spec, spec)
+        assert len(set(jobs)) == 2
+        events = []
+        for job in jobs:
+            events += self.once(job, "fail-manager", failure="Telegram delivery failed; retry the saved response.")
+        before = self.verify("MP", [spec], events, complete=False, queue=2, managers=[False, False])
+        assert before["delayed"].keys() == set(jobs)
+        delay = max(before["delayed"].values()) - time.time()
+        assert delay <= 11, delay
+        time.sleep(max(0, delay + 0.1))
+
+        # Equal due times do not imply a particular pop order. Identify both reservations.
+        with self.worker("pause-lock") as waiting, self.worker("pause-handoff") as sending:
+            ids = [json.loads(trace.read_bytes().splitlines()[0])[1] for _, trace in (waiting, sending)]
+            assert set(ids) == set(jobs)
+            waiting[1].with_suffix(".resume").touch()
+            wait = self.call("wait")
+            print("MP handoff", wait, flush=True)
+            assert wait and wait["tbl"] == "workspaces" and wait["kind"] == "RECORD", wait
+            sending[1].with_suffix(".resume").touch()
+            events += self.finish(sending, ids[1], attempt=2)
+            assert self.finish(waiting, ids[0], attempt=2) == []
+        after = self.verify("MP", [spec], events, managers=[False, False, True])
+        assert before["messages"] == after["messages"]
+        assert after["leads"] == [{**before["leads"][0], "status": "handoff"}]
 
     def run(self):
         wrong = {**self.options, "env": {**self.options["env"], "LG_REDIS_PID": "-1"}}
@@ -174,7 +206,8 @@ class Pipeline:
         left, right = self.overlap("D", "D1:7:1", "D2:7:1", "analysis", independent=True)
         self.verify("D1", ["D1:7:1"], left)
         self.verify("D2", ["D2:7:1"], right)
-        for slug, mode in [("E", "fail-analysis"), ("FC", "fail-client"),
-                           ("FM", "fail-manager"), ("G", "pause-http")]:
+        self.competing_manager_retries()
+        for slug, mode in [("FM", "fail-manager"), ("GM", "pause-handoff"),
+                           ("E", "fail-analysis"), ("FC", "fail-client"), ("G", "pause-http")]:
             self.retry(slug, mode)
         return self.failures
