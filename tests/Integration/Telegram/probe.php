@@ -52,7 +52,8 @@ function snapshot(string $slug): array
         'leads' => Lead::whereWorkspaceId($workspace->id)
             ->get(['id', 'external_chat_id', 'status', 'score', 'phone', 'temperature', 'ai_summary']),
         'messages' => Message::whereWorkspaceId($workspace->id)->orderBy('id')
-            ->get(['id', 'lead_id', 'direction', 'content', 'telegram_message_id', 'ai_metadata']),
+            ->get(['id', 'lead_id', 'direction', 'content', 'telegram_message_id', 'ai_metadata'])
+            ->makeVisible('ai_metadata'),
         'queue' => $queue->size(), 'failed' => DB::table('failed_jobs')->count(),
     ];
     foreach (['reserved', 'delayed'] as $set) {

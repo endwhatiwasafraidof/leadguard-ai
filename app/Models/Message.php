@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToWorkspace;
@@ -9,6 +11,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class Message extends Model
 {
     use BelongsToWorkspace;
+
+    protected $hidden = ['ai_metadata'];
 
     protected $fillable = [
         'workspace_id',

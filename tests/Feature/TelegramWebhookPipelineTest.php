@@ -10,16 +10,20 @@ use App\Models\Lead;
 use App\Models\Message;
 use App\Models\Subscription;
 use App\Models\TelegramIntegration;
+use App\Models\User;
 use App\Models\Workspace;
 use App\Services\AI\DemoLeadAnalyzer;
 use App\Services\Telegram\TelegramBotService;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
+use Inertia\Testing\AssertableInertia;
 
 beforeEach(function (): void {
     $this->workspace = Workspace::create(['name' => 'Company A', 'slug' => 'company-a']);
@@ -365,6 +369,50 @@ test('analyzer failure rolls back quota lead and messages', function (): void {
     Http::assertNothingSent();
 });
 
+test('an intervening qualification cannot replace the owner card or be reverted by delivery', function (): void {
+    $originalSummary = null;
+    Event::listen(TransactionCommitted::class, function () use (&$originalSummary): void {
+        if ($originalSummary !== null) {
+            return;
+        }
+        $lead = Lead::sole();
+        $originalSummary = $lead->ai_summary;
+        $lead->update([
+            'client_name' => 'Другой контакт', 'phone' => '+12025550123', 'telegram_username' => 'updated',
+            'score' => 9, 'temperature' => 'cold', 'ai_summary' => 'Новый запрос', 'extracted_data' => ['budget' => 100],
+        ]);
+    });
+
+    (new ProcessTelegramUpdateJob($this->integration->id, $this->payload))->handle(app(QualifyLeadAction::class));
+
+    $outgoing = Message::where('direction', 'outgoing')->sole();
+    $card = implode("\n", [
+        '🔥 Горячий лид', 'Имя: Иван Иванов', 'Телефон: +7 999 123-45-67', 'Username: @ivan',
+        'Бюджет: 50000 руб.', 'Скоринг: 75/100', 'Резюме: '.$originalSummary,
+    ]);
+    expect($outgoing->ai_metadata['incoming_message_id'])->toBe(Message::where('direction', 'incoming')->sole()->id)
+        ->and($outgoing->ai_metadata['owner_alert'])->toBe([
+            'integration_id' => $this->integration->id, 'chat_id' => '999', 'text' => $card,
+        ]);
+    Http::assertSent(fn (ClientRequest $request): bool => $request['chat_id'] === '999' && $request['text'] === $card);
+    $current = Lead::sole();
+    expect($current->score)->toBe(9)->and($current->temperature)->toBe('cold')
+        ->and($current->ai_summary)->toBe('Новый запрос')->and($current->phone)->toBe('+12025550123')
+        ->and($current->extracted_data['budget'])->toBe(100)->and($current->status)->toBe('handoff');
+});
+
+test('owner alert metadata is private in message serialization and dashboard props', function (): void {
+    (new ProcessTelegramUpdateJob($this->integration->id, $this->payload))->handle(app(QualifyLeadAction::class));
+    $outgoing = Message::where('direction', 'outgoing')->sole();
+    expect($outgoing->ai_metadata['owner_alert']['chat_id'])->toBe('999')
+        ->and($outgoing->toArray())->not->toHaveKey('ai_metadata');
+
+    $member = User::factory()->create(['workspace_id' => $this->workspace->id, 'role' => 'member']);
+    $this->actingAs($member)->get('/dashboard')->assertOk()->assertInertia(fn (AssertableInertia $page): AssertableInertia => $page
+        ->where('leads.data.0.messages.1.content', $outgoing->content)
+        ->missing('leads.data.0.messages.1.ai_metadata'));
+});
+
 test('failed owner delivery retries saved result without repeating client response or AI', function (): void {
     Http::swap(new Factory);
     Http::preventStrayRequests();
@@ -372,12 +420,51 @@ test('failed owner delivery retries saved result without repeating client respon
     $job = new ProcessTelegramUpdateJob($this->integration->id, $this->payload);
     expect(fn () => $job->handle(app(QualifyLeadAction::class)))->toThrow(RuntimeException::class);
     expect(Lead::firstOrFail()->status)->toBe('qualified');
+    $outgoing = Message::where('direction', 'outgoing')->sole();
+    $alert = $outgoing->ai_metadata['owner_alert'];
+    Lead::sole()->update(['score' => 9, 'phone' => null, 'ai_summary' => 'Позднее сообщение']);
+    $this->integration->update(['manager_chat_id' => '888']);
     $this->mock(LeadAnalyzerInterface::class)->shouldNotReceive('analyze');
     $job->handle(app(QualifyLeadAction::class));
     expect(Lead::firstOrFail()->status)->toBe('handoff')->and($this->subscription->fresh()->leads_used)->toBe(1);
+    expect($outgoing->fresh()->ai_metadata['owner_alert'])->toBe($alert)
+        ->and(Lead::sole()->score)->toBe(9);
+    $attempts = Http::recorded()->map(fn (array $pair): array => $pair[0]->data())->all();
+    expect($attempts[1])->toBe(['chat_id' => '999', 'text' => $alert['text']])
+        ->and($attempts[2])->toBe($attempts[1]);
     $this->assertDatabaseCount('messages', 2);
     Http::assertSentCount(3);
 });
+
+test('legacy messages keep their saved reply but never reconstruct a missing owner card', function (bool $delivered): void {
+    $lead = Lead::create([
+        'workspace_id' => $this->workspace->id, 'telegram_integration_id' => $this->integration->id,
+        'external_chat_id' => '123', 'status' => 'qualified', 'score' => 9, 'ai_summary' => 'Новый запрос',
+    ]);
+    $this->subscription->update(['leads_used' => 1]);
+    $incoming = $lead->messages()->create([
+        'workspace_id' => $this->workspace->id, 'direction' => 'incoming', 'sender_type' => 'client',
+        'content' => 'Первый запрос', 'telegram_message_id' => '10',
+    ]);
+    $outgoing = $lead->messages()->create([
+        'workspace_id' => $this->workspace->id, 'direction' => 'outgoing', 'sender_type' => 'ai',
+        'content' => 'Сохранённый ответ', 'ai_metadata' => [
+            'incoming_message_id' => $incoming->id, 'notify_owner' => true, 'delivered' => $delivered,
+        ],
+    ]);
+    Log::spy();
+    $this->mock(LeadAnalyzerInterface::class)->shouldNotReceive('analyze');
+    (new ProcessTelegramUpdateJob($this->integration->id, $this->payload))->handle(app(QualifyLeadAction::class));
+
+    Http::assertSentCount($delivered ? 0 : 1);
+    if (! $delivered) {
+        Http::assertSent(fn (ClientRequest $request): bool => $request['chat_id'] === '123' && $request['text'] === $outgoing->content);
+    }
+    Log::shouldHaveReceived('warning')->once()->with('Skipped Telegram owner alert without a matching snapshot.', ['message_id' => $outgoing->id]);
+    expect($lead->fresh()->status)->toBe('qualified')->and($this->subscription->fresh()->leads_used)->toBe(1)
+        ->and($outgoing->fresh()->ai_metadata['delivered'])->toBeTrue();
+    $this->assertDatabaseCount('messages', 2);
+})->with([true, false]);
 
 test('Telegram service sanitizes connection and API errors in logs', function (): void {
     Http::swap(new Factory);
@@ -404,9 +491,31 @@ test('failed client delivery retries persisted response without another AI call'
 
 test('hot lead without manager receives reply and stays qualified', function (): void {
     $this->integration->update(['manager_chat_id' => null]);
-    (new ProcessTelegramUpdateJob($this->integration->id, $this->payload))->handle(app(QualifyLeadAction::class));
+    $job = new ProcessTelegramUpdateJob($this->integration->id, $this->payload);
+    $job->handle(app(QualifyLeadAction::class));
+    $this->integration->update(['manager_chat_id' => '999']);
+    $this->mock(LeadAnalyzerInterface::class)->shouldNotReceive('analyze');
+    $job->handle(app(QualifyLeadAction::class));
     expect(Lead::firstOrFail()->status)->toBe('qualified');
     Http::assertSentCount(1);
+});
+
+test('an owner card cannot be replayed through a different integration', function (): void {
+    Http::swap(new Factory);
+    Http::preventStrayRequests();
+    Http::fake(['api.telegram.org/*' => Http::sequence()->push(['ok' => true])->push(['ok' => false], 503)]);
+    $job = new ProcessTelegramUpdateJob($this->integration->id, $this->payload);
+    expect(fn () => $job->handle(app(QualifyLeadAction::class)))->toThrow(RuntimeException::class);
+
+    $this->integration->delete();
+    $new = TelegramIntegration::create([
+        'workspace_id' => $this->workspace->id, 'bot_token' => 'replacement',
+        'webhook_secret' => str_repeat('b', 48), 'manager_chat_id' => '888', 'is_active' => true,
+    ]);
+    $this->mock(LeadAnalyzerInterface::class)->shouldNotReceive('analyze');
+    (new ProcessTelegramUpdateJob($new->id, $this->payload))->handle(app(QualifyLeadAction::class));
+    expect(Lead::sole()->status)->toBe('qualified')->and($this->subscription->fresh()->leads_used)->toBe(1);
+    Http::assertSentCount(2);
 });
 
 test('spam receives a reply without notifying manager', function (): void {

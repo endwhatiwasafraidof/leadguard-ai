@@ -1,5 +1,6 @@
 """Exercise the actual Laravel Redis worker. Each worker processes at most one job."""
 from contextlib import contextmanager
+import hashlib
 import json
 import subprocess
 import time
@@ -64,7 +65,7 @@ class Pipeline:
         assert len(state["leads"]) == int(bool(specs)), state
         assert len(state["messages"]) == 2 * len(specs), state
         history, expected = [], []
-        url = f"https://api.telegram.org/botprobe-{slug}/sendMessage"
+        endpoint = hashlib.sha256(f"https://api.telegram.org/botprobe-{slug}/sendMessage".encode()).hexdigest()
         for index, spec in enumerate(specs):
             lead, = state["leads"]
             _, chat, message_id = spec.split(":")
@@ -93,11 +94,12 @@ class Pipeline:
         assert [e[5] for e in manager] == (managers if managers is not None else [True]), manager
         for i, event in enumerate(client):
             spec = specs[min(i, len(specs) - 1)]
-            assert event[1:5] == ["POST", url, spec.split(":")[1], f"kb-{slug}|{spec}"], event
+            assert event[1:5] == ["POST", endpoint, spec.split(":")[1], f"kb-{slug}|{spec}"], event
         for event in manager:
-            assert event[1:4] == ["POST", url, "900"], event
+            assert event[1:4] == ["POST", endpoint, "900"], event
             assert "+12025550123" in event[4], event
-            if specs[0] not in event[4] or "91/100" not in event[4]:
+            lines = event[4].splitlines()
+            if "Скоринг: 91/100" not in lines or f"Резюме: {specs[0]}" not in lines:
                 self.failures.append(f"{slug}: hot alert must use the triggering analysis {specs[0]} (91/100)")
                 print("FAIL", self.failures[-1], "actual score and summary:",
                       [line.split(": ", 1)[-1] for line in event[4].splitlines()[-2:]], flush=True)

@@ -47,7 +47,8 @@ final readonly class WorkerProbe implements LeadAnalyzerInterface
             $chat = (string) $request['chat_id'];
             $target = $chat === '900' ? 'manager' : 'client';
             $ok = $this->mode !== 'fail-'.$target;
-            $this->record([$target, $request->method(), $request->url(), $chat, $request['text'], $ok]);
+            // Verify the exact endpoint without recording a bot token in the trace.
+            $this->record([$target, $request->method(), hash('sha256', $request->url()), $chat, $request['text'], $ok]);
             // Acceptance by the fake is durable outside the open delivery transaction.
             if ($target === 'client') {
                 $this->barrier('http');

@@ -66,7 +66,6 @@ export interface Message extends Timestamps {
     sender_type: 'client' | 'ai' | 'manager';
     content: string;
     telegram_message_id: string | null;
-    ai_metadata: Record<string, JsonValue> | null;
 }
 export interface KnowledgeItem extends Timestamps {
     id: number;
