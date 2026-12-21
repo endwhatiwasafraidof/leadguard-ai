@@ -1,5 +1,6 @@
 """Exercise the actual Laravel Redis worker. Each worker processes at most one job."""
 from contextlib import contextmanager
+from datetime import datetime
 import hashlib
 import json
 import subprocess
@@ -64,13 +65,24 @@ class Pipeline:
         assert state["used"] == int(bool(specs)) + int(slug == "C"), state
         assert len(state["leads"]) == int(bool(specs)), state
         assert len(state["messages"]) == 2 * len(specs), state
+        if complete:
+            intent, = state["deliveries"]
+            assert intent["status"] == "delivered" and intent["current_attempt_id"] == state["attempts"][-1]["id"]
+            receipt = state["attempts"][-1]
+            assert receipt["status"] == "delivered" and receipt["telegram_message_id"] == 501
+            assert receipt["telegram_chat_id"] == "900"
+            assert len(state["attempts"]) == len(managers or [True])
         history, expected = [], []
         endpoint = hashlib.sha256(f"https://api.telegram.org/botprobe-{slug}/sendMessage".encode()).hexdigest()
         for index, spec in enumerate(specs):
             lead, = state["leads"]
             _, chat, message_id = spec.split(":")
-            assert lead["external_chat_id"] == chat and lead["score"] == (9 if slug == "B" else 91), lead
-            assert lead["phone"] == "+12025550123" and lead["ai_summary"] == specs[-1], lead
+            assert lead["external_chat_id"] == chat
+            if slug == "FM" and complete:
+                assert lead["score"] == 8 and lead["phone"] is None and lead["ai_summary"] == "changed", lead
+            else:
+                assert lead["score"] == (9 if slug == "B" else 91), lead
+                assert lead["phone"] == "+12025550123" and lead["ai_summary"] == specs[-1], lead
             assert lead["temperature"] == ("cold" if slug == "B" else "hot"), lead
             assert lead["status"] == ("handoff" if complete else "qualified"), lead
             incoming, outgoing = state["messages"][2 * index:2 * index + 2]
@@ -129,7 +141,7 @@ class Pipeline:
     def retry(self, slug, mode):
         spec = slug + ":7:1"
         job, = self.call("push", spec)
-        crash = mode in ("pause-http", "pause-handoff")
+        crash = mode == "pause-http"
         if crash:
             with self.worker(mode) as (process, trace):
                 assert self.call("state", slug)["reserved"].keys() == {job}
@@ -143,9 +155,9 @@ class Pipeline:
             events = self.once(job, mode, failure=failure)
         analyze = ["analyze", "kb-" + slug, spec, [spec]]
         state = self.verify(slug, [] if slug == "E" else [spec], events, complete=False,
-                            delivered=slug == "FM", queue=1, analyses=[analyze],
+                            delivered=False, queue=1, analyses=[analyze],
                             clients=[] if slug == "E" else [slug != "FC"],
-                            managers={"FM": [False], "GM": [True]}.get(slug, []))
+                            managers=[])
         pending = state["reserved" if crash else "delayed"]
         assert pending.keys() == {job}, pending
         # Redis score is the actual eligibility timestamp. No repush, clock change or queue edits.
@@ -154,40 +166,93 @@ class Pipeline:
         print(slug, "waiting for Redis eligibility, seconds:", round(max(0, delay), 1), flush=True)
         time.sleep(max(0, delay + 0.1))
         events += self.once(job, attempt=2)
+        events += self.manager(slug)
         final = self.verify(slug, [spec], events, analyses=[analyze] * (2 if slug == "E" else 1),
                             clients=[True, True] if crash else {"FC": [False, True]}.get(slug, [True]),
-                            managers={"FM": [False, True], "GM": [True, True]}.get(slug, [True]))
+                            managers=[True])
         if slug != "E":
             assert final["leads"][0]["id"] == state["leads"][0]["id"]
             assert [m["id"] for m in final["messages"]] == [m["id"] for m in state["messages"]]
 
-    def competing_manager_retries(self):
-        spec = "MP:7:1"
-        jobs = self.call("push", spec, spec)
-        assert len(set(jobs)) == 2
-        events = []
-        for job in jobs:
-            events += self.once(job, "fail-manager", failure="Telegram delivery failed; retry the saved response.")
-        before = self.verify("MP", [spec], events, complete=False, queue=2, managers=[False, False])
-        assert before["delayed"].keys() == set(jobs)
-        delay = max(before["delayed"].values()) - time.time()
-        assert delay <= 11, delay
-        time.sleep(max(0, delay + 0.1))
+    def manager(self, slug, mode="normal"):
+        job, = self.call("state", slug)["ready"]
+        return self.once(job, mode)
 
-        # Equal due times do not imply a particular pop order. Identify both reservations.
-        with self.worker("pause-lock") as waiting, self.worker("pause-handoff") as sending:
-            ids = [json.loads(trace.read_bytes().splitlines()[0])[1] for _, trace in (waiting, sending)]
-            assert set(ids) == set(jobs)
-            waiting[1].with_suffix(".resume").touch()
-            wait = self.call("wait")
-            print("MP handoff", wait, flush=True)
-            assert wait and wait["tbl"] == "workspaces" and wait["kind"] == "RECORD", wait
+    def manager_retry(self, slug):
+        spec = slug + ":7:1"
+        job, = self.call("push", spec)
+        events = self.once(job) + self.manager(slug, "fail-manager")
+        before = self.verify(slug, [spec], events, complete=False, managers=[False])
+        intent, = before["deliveries"]
+        assert intent["status"] == "pending" and before["attempts"][0]["error_code"] == "telegram_429"
+        if slug == "FM":
+            assert self.call("change", slug)
+        delay = datetime.fromisoformat(intent["available_at"]).timestamp() - time.time()
+        assert delay <= 11
+        time.sleep(max(0, delay + 0.1))
+        assert self.call("recover") == 0
+        retry, = self.call("state", slug)["ready"]
+        with self.worker("pause-accepted") as sending:
+            if slug == "MP":
+                duplicate = self.call("duplicate", slug)
+                assert self.once(duplicate) == []
+            self.call("late", slug)
+            active = self.call("state", slug)
+            assert [a["status"] for a in active["attempts"]] == ["failed", "sending"]
+            assert active["deliveries"][0]["status"] == "sending"
             sending[1].with_suffix(".resume").touch()
-            events += self.finish(sending, ids[1], attempt=2)
-            assert self.finish(waiting, ids[0], attempt=2) == []
-        after = self.verify("MP", [spec], events, managers=[False, False, True])
+            events += self.finish(sending, retry)
+        after = self.verify(slug, [spec], events, managers=[False, True])
         assert before["messages"] == after["messages"]
-        assert after["leads"] == [{**before["leads"][0], "status": "handoff"}]
+        assert [e[4] for e in events if e[0] == "manager"].count(events[-1][4]) == 2
+
+    def interruptions(self):
+        # Kill three real workers, then wait once for all Redis reservation deadlines.
+        records, lost = {}, set()
+        for slug, mode in [("PD", "pause-dispatch"), ("CL", "pause-claim"), ("GM", "pause-accepted")]:
+            job, = self.call("push", slug + ":7:1")
+            events = []
+            if slug != "PD":
+                events = self.once(job)
+                job, = self.call("state", slug)["ready"]
+            with self.worker(mode) as (process, trace):
+                process.kill()
+                assert process.wait(timeout=5) != 0
+                start, *partial = [json.loads(line) for line in trace.read_bytes().splitlines()]
+                assert start == ["start", job, 1]
+            events += partial
+            lost.add(job)
+            state = self.call("state", slug)
+            assert job in state["reserved"] and not state["ready"]
+            assert state["messages"][1]["ai_metadata"]["delivered"] is True
+            assert state["deliveries"][0]["status"] == ("pending" if slug == "PD" else "sending")
+            if slug == "PD":
+                assert self.call("recover") == 0
+                events += self.manager(slug)
+            records[slug] = events
+        assert set(state["reserved"]) == lost
+        delay = max(state["reserved"].values()) - time.time()
+        assert delay <= 66
+        print("PD CL GM: waiting for lease and Redis recovery", flush=True)
+        time.sleep(max(0, delay + 0.1))
+        assert self.call("recover") == 0
+        for _ in range(3):
+            with self.worker() as worker:
+                process, trace = worker
+                process.wait(timeout=30)
+                job = json.loads(trace.read_bytes().splitlines()[0])[1]
+                lost.remove(job)
+                assert self.finish(worker, job, attempt=2) == []
+        assert not lost and self.call("recover") == 0
+        for slug, events in records.items():
+            state = self.verify(slug, [slug + ":7:1"], events, complete=slug == "PD",
+                                managers=[] if slug == "CL" else [True])
+            if slug != "PD":
+                attempt, = state["attempts"]
+                assert state["deliveries"][0]["status"] == attempt["status"] == "unknown"
+                assert attempt["error_code"] == "lease_expired" and attempt["telegram_message_id"] is None
+                self.call("late", slug)
+                assert self.call("state", slug)["attempts"] == [attempt]
 
     def run(self):
         wrong = {**self.options, "env": {**self.options["env"], "LG_REDIS_PID": "-1"}}
@@ -196,7 +261,7 @@ class Pipeline:
         assert self.call("migrate") == 0
 
         a, b = self.call("push", "AS:7:1", "AS:7:1")
-        self.verify("AS", ["AS:7:1"], self.once(a) + self.once(b))
+        self.verify("AS", ["AS:7:1"], self.once(a) + self.once(b) + self.manager("AS"))
         for slug, first, second, phase, specs in [
             ("AP", "AP:7:1", "AP:7:1", "analysis", ["AP:7:1"]),
             ("B", "B:7:2", "B:7:1", "analysis", ["B:7:2", "B:7:1"]),
@@ -204,12 +269,16 @@ class Pipeline:
             ("H", "H:7:1", "H:7:1", "http", ["H:7:1"]),
         ]:
             left, right = self.overlap(slug, first, second, phase)
-            self.verify(slug, specs, left + right)
+            self.verify(slug, specs, left + right + self.manager(slug))
         left, right = self.overlap("D", "D1:7:1", "D2:7:1", "analysis", independent=True)
+        for job in self.call("state", "D1")["ready"]:
+            alert, = self.once(job)
+            (left if "D1:7:1" in alert[4] else right).append(alert)
         self.verify("D1", ["D1:7:1"], left)
         self.verify("D2", ["D2:7:1"], right)
-        self.competing_manager_retries()
-        for slug, mode in [("FM", "fail-manager"), ("GM", "pause-handoff"),
-                           ("E", "fail-analysis"), ("FC", "fail-client"), ("G", "pause-http")]:
+        self.manager_retry("FM")
+        self.manager_retry("MP")
+        self.interruptions()
+        for slug, mode in [("E", "fail-analysis"), ("FC", "fail-client"), ("G", "pause-http")]:
             self.retry(slug, mode)
         return self.failures

@@ -5,14 +5,17 @@ declare(strict_types=1);
 namespace App\Actions\Leads;
 
 use App\Contracts\LeadAnalyzerInterface;
+use App\Jobs\DeliverManagerAlertJob;
 use App\Models\KnowledgeItem;
 use App\Models\Lead;
+use App\Models\ManagerDelivery;
 use App\Models\Message;
 use App\Models\Subscription;
 use App\Models\TelegramIntegration;
 use App\Models\Workspace;
 use App\Services\Telegram\TelegramBotService;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -77,20 +80,31 @@ final class QualifyLeadAction
                 'extracted_data' => $result->extractedData, 'last_message_at' => now(),
             ])->save();
 
-            $notifyOwner = ! $simulate && $result->shouldNotifyOwner && ! $wasHandedOff;
+            $notifyOwner = ! $simulate && $result->shouldNotifyOwner && ! $wasHandedOff
+                && ! ManagerDelivery::withoutGlobalScope('workspace')->where('workspace_id', $integration->workspace_id)
+                    ->where('lead_id', $lead->id)->whereIn('status', ['pending', 'sending', 'unknown'])->exists();
             $alert = $notifyOwner && $integration->manager_chat_id ? [
                 'integration_id' => $integration->id,
                 'chat_id' => $integration->manager_chat_id,
                 'text' => $this->ownerCard($lead),
             ] : null;
 
-            return Message::create([
+            $reply = Message::create([
                 'workspace_id' => $integration->workspace_id, 'lead_id' => $lead->id,
                 'direction' => 'outgoing', 'sender_type' => 'ai', 'content' => $result->replyText,
                 'ai_metadata' => [...$result->metadata, 'incoming_message_id' => $incoming->id,
                     'delivered' => false, 'simulation' => $simulate, 'notify_owner' => $notifyOwner,
                     'owner_alert' => $alert],
             ]);
+            if ($alert !== null) {
+                ManagerDelivery::create([
+                    'workspace_id' => $integration->workspace_id, 'message_id' => $reply->id,
+                    'lead_id' => $lead->id, 'telegram_integration_id' => $integration->id,
+                    'chat_id' => $alert['chat_id'], 'card' => $alert['text'],
+                ]);
+            }
+
+            return $reply;
         });
 
         if ($outgoing === null) {
@@ -112,26 +126,27 @@ final class QualifyLeadAction
                 $metadata['delivered'] = true;
                 $message->update(['ai_metadata' => $metadata]);
             }
-            if (! ($metadata['notify_owner'] ?? false) || $lead->status === 'handoff') {
+            if (! ($metadata['notify_owner'] ?? false)) {
                 return true;
             }
 
-            // A later analysis may already have replaced every field on this lead.
-            $alert = $metadata['owner_alert'] ?? null;
-            if ($alert === null && array_key_exists('owner_alert', $metadata)) {
-                return true; // No recipient when the analysis was saved.
-            }
-            if (($alert['integration_id'] ?? null) !== $integration->id
-                || ! is_string($alert['chat_id'] ?? null) || $alert['chat_id'] === ''
-                || ! is_string($alert['text'] ?? null) || $alert['text'] === '') {
-                Log::warning('Skipped Telegram owner alert without a matching snapshot.', ['message_id' => $message->id]);
+            $intent = ManagerDelivery::withoutGlobalScope('workspace')->where('workspace_id', $integration->workspace_id)
+                ->where('message_id', $message->id)->where('lead_id', $lead->id)
+                ->where('telegram_integration_id', $integration->id)->lockForUpdate()->first();
+            if (! $intent) {
+                // Pre-tracking snapshots have no reliable delivery history. Never replay them.
+                if (! array_key_exists('owner_alert', $metadata) || $metadata['owner_alert'] !== null) {
+                    Log::warning('Skipped Telegram owner alert without a delivery record.', ['message_id' => $message->id]);
+                }
 
                 return true;
             }
-            if (! $this->telegram->sendMessage($integration->bot_token, $alert['chat_id'], $alert['text'])) {
-                return false;
+            if ($intent->status === 'pending' && $intent->available_at === null) {
+                $intent->update(['available_at' => now()]);
+                DB::afterCommit(static function () use ($intent): void {
+                    Bus::dispatch(new DeliverManagerAlertJob($intent->workspace_id, $intent->id));
+                });
             }
-            $lead->update(['status' => 'handoff']);
 
             return true;
         });

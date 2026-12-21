@@ -41,10 +41,10 @@ beforeEach(function (): void {
         'text' => 'Нужна консультация. Телефон +7 999 123-45-67, бюджет 50000 руб.',
     ]];
     Http::preventStrayRequests();
-    config(['services.telegram.queue_connection' => 'redis']);
+    config(['services.telegram.queue_connection' => 'sync']);
     $this->webhookUrl = '/api/webhooks/telegram/'.$this->integration->webhook_secret;
     $this->webhookHeaders = ['X-Telegram-Bot-Api-Secret-Token' => $this->integration->webhook_header_secret];
-    Http::fake(['api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['message_id' => 1]])]);
+    Http::fake(['api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['message_id' => 1, 'chat' => ['id' => 999]]])]);
 });
 
 test('unknown and inactive webhook secrets return 404 without dispatch', function (): void {
@@ -58,7 +58,7 @@ test('unknown and inactive webhook secrets return 404 without dispatch', functio
 
 test('valid webhook only queues payload on Redis even if default queue is sync', function (): void {
     Queue::fake();
-    config(['queue.default' => 'sync']);
+    config(['queue.default' => 'sync', 'services.telegram.queue_connection' => 'redis']);
     $incoming = $this->payload;
     $incoming['workspace_id'] = $incoming['integration_id'] = 9999;
     $incoming['message']['chat'] = ['id' => -4_503_599_627_370_495, 'type' => 'supergroup'];
@@ -416,9 +416,11 @@ test('owner alert metadata is private in message serialization and dashboard pro
 test('failed owner delivery retries saved result without repeating client response or AI', function (): void {
     Http::swap(new Factory);
     Http::preventStrayRequests();
-    Http::fake(['api.telegram.org/*' => Http::sequence()->push(['ok' => true])->push(['ok' => false], 500)->push(['ok' => true])]);
+    Http::fake(['api.telegram.org/*' => Http::sequence()->push(['ok' => true])
+        ->push(['ok' => false, 'error_code' => 429], 429)
+        ->push(['ok' => true, 'result' => ['message_id' => 2, 'chat' => ['id' => 999]]])]);
     $job = new ProcessTelegramUpdateJob($this->integration->id, $this->payload);
-    expect(fn () => $job->handle(app(QualifyLeadAction::class)))->toThrow(RuntimeException::class);
+    $job->handle(app(QualifyLeadAction::class));
     expect(Lead::firstOrFail()->status)->toBe('qualified');
     $outgoing = Message::where('direction', 'outgoing')->sole();
     $alert = $outgoing->ai_metadata['owner_alert'];
@@ -426,6 +428,9 @@ test('failed owner delivery retries saved result without repeating client respon
     $this->integration->update(['manager_chat_id' => '888']);
     $this->mock(LeadAnalyzerInterface::class)->shouldNotReceive('analyze');
     $job->handle(app(QualifyLeadAction::class));
+    Http::assertSentCount(2);
+    $this->travel(11)->seconds();
+    $this->artisan('telegram:recover-deliveries')->assertSuccessful();
     expect(Lead::firstOrFail()->status)->toBe('handoff')->and($this->subscription->fresh()->leads_used)->toBe(1);
     expect($outgoing->fresh()->ai_metadata['owner_alert'])->toBe($alert)
         ->and(Lead::sole()->score)->toBe(9);
@@ -460,7 +465,7 @@ test('legacy messages keep their saved reply but never reconstruct a missing own
     if (! $delivered) {
         Http::assertSent(fn (ClientRequest $request): bool => $request['chat_id'] === '123' && $request['text'] === $outgoing->content);
     }
-    Log::shouldHaveReceived('warning')->once()->with('Skipped Telegram owner alert without a matching snapshot.', ['message_id' => $outgoing->id]);
+    Log::shouldHaveReceived('warning')->once()->with('Skipped Telegram owner alert without a delivery record.', ['message_id' => $outgoing->id]);
     expect($lead->fresh()->status)->toBe('qualified')->and($this->subscription->fresh()->leads_used)->toBe(1)
         ->and($outgoing->fresh()->ai_metadata['delivered'])->toBeTrue();
     $this->assertDatabaseCount('messages', 2);
@@ -478,7 +483,7 @@ test('Telegram service sanitizes connection and API errors in logs', function ()
 test('failed client delivery retries persisted response without another AI call', function (): void {
     Http::swap(new Factory);
     Http::preventStrayRequests();
-    Http::fake(['api.telegram.org/*' => Http::sequence()->push(['ok' => false], 500)->push(['ok' => true])->push(['ok' => true])]);
+    Http::fake(['api.telegram.org/*' => Http::sequence()->push(['ok' => false], 500)->push(['ok' => true])->push(['ok' => true, 'result' => ['message_id' => 1, 'chat' => ['id' => 999]]])]);
     $job = new ProcessTelegramUpdateJob($this->integration->id, $this->payload);
     expect(fn () => $job->handle(app(QualifyLeadAction::class)))->toThrow(RuntimeException::class);
     expect(Message::where('direction', 'outgoing')->firstOrFail()->ai_metadata['delivered'])->toBeFalse();
@@ -503,9 +508,9 @@ test('hot lead without manager receives reply and stays qualified', function ():
 test('an owner card cannot be replayed through a different integration', function (): void {
     Http::swap(new Factory);
     Http::preventStrayRequests();
-    Http::fake(['api.telegram.org/*' => Http::sequence()->push(['ok' => true])->push(['ok' => false], 503)]);
+    Http::fake(['api.telegram.org/*' => Http::sequence()->push(['ok' => true])->push(['ok' => false, 'error_code' => 429], 429)]);
     $job = new ProcessTelegramUpdateJob($this->integration->id, $this->payload);
-    expect(fn () => $job->handle(app(QualifyLeadAction::class)))->toThrow(RuntimeException::class);
+    $job->handle(app(QualifyLeadAction::class));
 
     $this->integration->delete();
     $new = TelegramIntegration::create([
@@ -514,6 +519,9 @@ test('an owner card cannot be replayed through a different integration', functio
     ]);
     $this->mock(LeadAnalyzerInterface::class)->shouldNotReceive('analyze');
     (new ProcessTelegramUpdateJob($new->id, $this->payload))->handle(app(QualifyLeadAction::class));
+    $this->travel(11)->seconds();
+    $this->artisan('telegram:recover-deliveries')->assertSuccessful();
+    $this->assertDatabaseHas('manager_deliveries', ['status' => 'skipped', 'error_code' => 'integration_unavailable']);
     expect(Lead::sole()->status)->toBe('qualified')->and($this->subscription->fresh()->leads_used)->toBe(1);
     Http::assertSentCount(2);
 });
