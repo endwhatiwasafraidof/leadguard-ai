@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 use App\Contracts\LeadAnalyzerInterface;
 use App\DTOs\LeadAnalysisResult;
+use App\Jobs\DeliverManagerAlertJob;
 use App\Models\Lead;
 use GuzzleHttp\Promise\PromiseInterface;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Http\Client\Request;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Queue\Events\JobQueueing;
 use Illuminate\Queue\Events\JobReleasedAfterException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -22,11 +25,13 @@ final readonly class WorkerProbe implements LeadAnalyzerInterface
     public function install(): void
     {
         app()->instance(LeadAnalyzerInterface::class, $this);
-        // sendMessage has already returned true. Stop before Eloquent writes handoff.
-        Lead::updating(function (Lead $lead): void {
-            if ($lead->isDirty('status') && $lead->status === 'handoff') {
-                $this->barrier('handoff');
+        Event::listen(JobQueueing::class, function (JobQueueing $event): void {
+            if ($event->job instanceof DeliverManagerAlertJob) {
+                $this->barrier('dispatch');
             }
+        });
+        Event::listen(TransactionCommitted::class, function (): void {
+            $this->barrier('claim');
         });
         DB::connection()->beforeExecuting(function (string $sql): void {
             if (str_contains($sql, 'from `workspaces`') && str_contains($sql, 'for update')) {
@@ -40,7 +45,10 @@ final readonly class WorkerProbe implements LeadAnalyzerInterface
             $this->record(['done', $event->job->getJobId()]);
         });
         Event::listen(JobReleasedAfterException::class, function (JobReleasedAfterException $event): void {
-            $this->record(['release', $event->job->getJobId(), $event->backoff, $event->exception->getMessage()]);
+            $reason = $event->exception->getMessage();
+            $expected = ['Injected analysis failure', 'Telegram delivery failed; retry the saved response.'];
+            $this->record(['release', $event->job->getJobId(), $event->backoff,
+                in_array($reason, $expected, true) ? $reason : $event->exception::class]);
         });
 
         Http::fake(['https://api.telegram.org/botprobe-*/sendMessage' => function (Request $request): PromiseInterface {
@@ -49,12 +57,21 @@ final readonly class WorkerProbe implements LeadAnalyzerInterface
             $ok = $this->mode !== 'fail-'.$target;
             // Verify the exact endpoint without recording a bot token in the trace.
             $this->record([$target, $request->method(), hash('sha256', $request->url()), $chat, $request['text'], $ok]);
-            // Acceptance by the fake is durable outside the open delivery transaction.
             if ($target === 'client') {
                 $this->barrier('http');
+            } else {
+                if (DB::transactionLevel() !== 0) {
+                    throw new RuntimeException('Manager HTTP inside transaction');
+                }
+                $this->barrier('accepted');
+                if (! $ok) {
+                    return Http::response(['ok' => false, 'error_code' => 429], 429);
+                }
             }
 
-            return Http::response(['ok' => $ok], $ok ? 200 : 503);
+            return Http::response(['ok' => $ok, 'result' => [
+                'chat' => ['id' => (int) $chat], 'message_id' => 501,
+            ]], $ok ? 200 : 503);
         }]);
     }
 

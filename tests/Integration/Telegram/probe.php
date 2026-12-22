@@ -2,9 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Actions\Telegram\FinishManagerDeliveryAction;
+use App\DTOs\ManagerSendResult;
+use App\Jobs\DeliverManagerAlertJob;
 use App\Jobs\ProcessTelegramUpdateJob;
 use App\Models\KnowledgeItem;
 use App\Models\Lead;
+use App\Models\ManagerDelivery;
+use App\Models\ManagerDeliveryAttempt;
 use App\Models\Message;
 use App\Models\Subscription;
 use App\Models\TelegramIntegration;
@@ -48,6 +53,13 @@ function snapshot(string $slug): array
     $queue = Queue::connection('redis');
     $name = $queue->getQueue(null);
     $state = [
+        'ready' => array_map(static fn (string $raw): string => json_decode($raw, true, flags: JSON_THROW_ON_ERROR)['id'],
+            Redis::connection()->client()->lRange($name, 0, -1)),
+        'deliveries' => ManagerDelivery::whereWorkspaceId($workspace->id)
+            ->get(['id', 'status', 'current_attempt_id', 'error_code', 'available_at', 'lease_expires_at'])
+            ->setVisible(['id', 'status', 'current_attempt_id', 'error_code', 'available_at', 'lease_expires_at']),
+        'attempts' => ManagerDeliveryAttempt::whereWorkspaceId($workspace->id)->orderBy('id')
+            ->get()->setVisible(['id', 'number', 'status', 'telegram_chat_id', 'telegram_message_id', 'error_code']),
         'used' => $workspace->activeSubscription->leads_used,
         'leads' => Lead::whereWorkspaceId($workspace->id)
             ->get(['id', 'external_chat_id', 'status', 'score', 'phone', 'temperature', 'ai_summary']),
@@ -64,6 +76,22 @@ function snapshot(string $slug): array
     }
 
     return $state;
+}
+
+function managerProbe(string $command, string $slug): mixed
+{
+    $workspace = Workspace::whereSlug($slug)->sole();
+    $delivery = ManagerDelivery::whereWorkspaceId($workspace->id)->sole();
+
+    return match ($command) {
+        'duplicate' => Queue::connection('redis')->push(new DeliverManagerAlertJob($workspace->id, $delivery->id)),
+        'change' => $workspace->telegramIntegrations()->sole()->update(['manager_chat_id' => '901'])
+            && $workspace->leads()->sole()->update(['ai_summary' => 'changed', 'score' => 8, 'phone' => null]),
+        'late' => app(FinishManagerDeliveryAction::class)->execute(
+            $workspace->id, $delivery->id, ManagerDeliveryAttempt::whereWorkspaceId($workspace->id)->oldest('id')->firstOrFail()->id,
+            ManagerSendResult::accepted('900', 9999),
+        ),
+    };
 }
 
 function observeWait(): ?object
@@ -94,6 +122,8 @@ try {
         'migrate' => Artisan::call('migrate', ['--no-interaction' => true]),
         'push' => array_map('enqueue', array_slice($argv, 2)),
         'state' => snapshot($argv[2]),
+        'recover' => Artisan::call('telegram:recover-deliveries'),
+        'duplicate', 'late', 'change' => managerProbe($argv[1], $argv[2]),
         'wait' => observeWait(),
         'worker' => (function (string $file, string $mode): int {
             guardStand((bool) preg_match('/^worker[0-9]+$/D', $file), 'trace path');

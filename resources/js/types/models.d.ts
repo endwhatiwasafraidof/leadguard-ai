@@ -58,6 +58,13 @@ export interface Lead extends Timestamps {
     last_message_at: string | null;
     messages?: Message[];
 }
+// Internal delivery records expose only their ID if serialized.
+export interface ManagerDelivery {
+    id: number;
+}
+export interface ManagerDeliveryAttempt {
+    id: number;
+}
 export interface Message extends Timestamps {
     id: number;
     workspace_id: number;
