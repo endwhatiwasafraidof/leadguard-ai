@@ -19,6 +19,7 @@ final class GetTelegramSettingsAction
 
         return [
             'has_token' => ! empty($integration->getRawOriginal('bot_token')),
+            'identity_verified' => $integration->bot_id !== null,
             'bot_username' => $integration->bot_username,
             'manager_chat_id' => $integration->manager_chat_id,
             'is_active' => $integration->is_active,

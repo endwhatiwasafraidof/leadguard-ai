@@ -22,9 +22,9 @@ final class TelegramIntegrationController extends Controller
 
     public function store(SaveTelegramIntegrationRequest $request, SaveTelegramIntegrationAction $action): RedirectResponse
     {
-        $action->execute($request->user(), $request->validated());
+        $message = $action->execute($request->user(), $request->validated());
 
-        return to_route('integrations.telegram.index', status: 303)->with('success', 'Настройки Telegram-бота сохранены.');
+        return to_route('integrations.telegram.index', status: 303)->with('success', $message);
     }
 
     public function registerWebhook(OwnerWorkspaceRequest $request, RegisterTelegramWebhookAction $action): RedirectResponse

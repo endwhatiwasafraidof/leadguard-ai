@@ -51,7 +51,7 @@ final readonly class WorkerProbe implements LeadAnalyzerInterface
                 in_array($reason, $expected, true) ? $reason : $event->exception::class]);
         });
 
-        Http::fake(['https://api.telegram.org/botprobe-*/sendMessage' => function (Request $request): PromiseInterface {
+        Http::fake(['https://api.telegram.org/bot123:probe-*/sendMessage' => function (Request $request): PromiseInterface {
             $chat = (string) $request['chat_id'];
             $target = $chat === '900' ? 'manager' : 'client';
             $ok = $this->mode !== 'fail-'.$target;

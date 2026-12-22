@@ -17,6 +17,8 @@ class TelegramIntegration extends Model
         'workspace_id',
         'bot_username',
         'bot_token',
+        'bot_id',
+        'config_version',
         'webhook_secret',
         'manager_chat_id',
         'is_active',
@@ -46,6 +48,8 @@ class TelegramIntegration extends Model
     {
         return [
             'bot_token' => 'encrypted',
+            'bot_id' => 'integer',
+            'config_version' => 'integer',
             'webhook_header_secret' => 'encrypted',
             'is_active' => 'boolean',
             'last_webhook_at' => 'datetime',

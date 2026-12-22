@@ -178,8 +178,11 @@ export default function Telegram({ integration }: { integration: TelegramSetting
                                             value={token} onChange={event => { setToken(event.target.value); setResult(null); }}
                                             aria-invalid={!!errors.bot_token} aria-describedby="token-help" />
                                         <div id="token-help" className={hint}>
-                                            {errors.bot_token && <p className="text-red-300">Вставьте токен целиком, без пробелов.</p>}
-                                            {integration?.has_token ? 'Оставьте поле пустым, чтобы сохранить прежний токен.' : 'Обязателен при первом сохранении.'}
+                                            {errors.bot_token && <p role="alert" className="text-red-300">{errors.bot_token}</p>}
+                                            {integration?.has_token ? 'Для замены нужен токен того же бота. Пустое поле оставит прежний токен.' : 'При сохранении проверим токен через Telegram. Webhook привязывается отдельно.'}
+                                            {integration?.has_token && !integration.identity_verified && (
+                                                <p className="mt-1 text-copper">До отзыва токена в BotFather введите действующий токен ещё раз и сохраните настройки, чтобы подтвердить ID бота.</p>
+                                            )}
                                         </div>
                                     </div>
                                     <div className="space-y-2">
@@ -213,7 +216,7 @@ export default function Telegram({ integration }: { integration: TelegramSetting
                                 </fieldset>
                                 <div className="flex flex-wrap items-center gap-3">
                                     <Button type="submit" variant={dirty || !integration?.has_token ? 'default' : 'outline'} disabled={busy} className="h-11 w-full px-4 sm:w-auto">
-                                        {operation === 'save' ? <><Loader2 className="motion-safe:animate-spin" />Сохранение…</> : 'Сохранить настройки'}
+                                        {operation === 'save' ? <><Loader2 className="motion-safe:animate-spin" />{token ? 'Проверяем токен…' : 'Сохранение…'}</> : token ? 'Проверить и сохранить' : 'Сохранить настройки'}
                                     </Button>
                                     {dirty && !busy && <span role="status" className="text-xs text-copper">Есть несохранённые изменения</span>}
                                 </div>
@@ -229,7 +232,7 @@ export default function Telegram({ integration }: { integration: TelegramSetting
                                 <Button className="h-11 w-full px-3" disabled={busy || !!blocked} aria-describedby="register-help" onClick={() => submit('register')}>
                                     {operation === 'register' ? <><Loader2 className="motion-safe:animate-spin" />Привязка…</> : <><Webhook />Привязать webhook в Telegram</>}
                                 </Button>
-                                <p id="register-help" className={hint}>{blocked || 'Telegram проверит токен при привязке.'}</p>
+                                <p id="register-help" className={hint}>{blocked || 'Привязка задаёт адрес для заявок. Затем проверьте доставку сообщением боту.'}</p>
                                 {feedback('register')}
                             </div>
                             {integration && <Address url={integration.webhook_url} />}

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\Telegram\FinishManagerDeliveryAction;
+use App\Actions\Telegram\SaveTelegramIntegrationAction;
 use App\DTOs\ManagerSendResult;
 use App\Jobs\DeliverManagerAlertJob;
 use App\Jobs\ProcessTelegramUpdateJob;
@@ -13,9 +14,11 @@ use App\Models\ManagerDeliveryAttempt;
 use App\Models\Message;
 use App\Models\Subscription;
 use App\Models\TelegramIntegration;
+use App\Models\User;
 use App\Models\Workspace;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 
@@ -29,7 +32,7 @@ function enqueue(string $spec): string
             'starts_at' => now()->subMinute(), 'leads_limit' => 2, 'leads_used' => $slug === 'C' ? 1 : 0,
         ]);
         TelegramIntegration::create([
-            'workspace_id' => $workspace->id, 'bot_token' => 'probe-'.$slug,
+            'workspace_id' => $workspace->id, 'bot_token' => '123:probe-'.$slug,
             'webhook_secret' => bin2hex(random_bytes(24)), 'manager_chat_id' => '900',
         ]);
         KnowledgeItem::create([
@@ -45,6 +48,33 @@ function enqueue(string $spec): string
     ]);
 
     return Queue::connection($job->connection)->push($job);
+}
+
+function rotate(string $slug): int
+{
+    $workspace = Workspace::whereSlug($slug)->sole();
+    $owner = User::create([
+        'name' => 'Probe', 'email' => $slug.'@example.test', 'password' => bin2hex(random_bytes(16)),
+        'role' => 'owner', 'workspace_id' => $workspace->id,
+    ]);
+    $old = '123:probe-'.$slug;
+    $new = $old.'-new';
+    $bot = ['is_bot' => true, 'first_name' => 'Probe'];
+    Http::fake([
+        'https://api.telegram.org/bot'.$old.'/getMe' => Http::response(['ok' => true, 'result' => [...$bot, 'id' => 123]]),
+        'https://api.telegram.org/bot'.$new.'/getMe' => Http::response(['ok' => true, 'result' => [...$bot, 'id' => $slug === 'RD' ? 456 : 123]]),
+    ]);
+    try {
+        app(SaveTelegramIntegrationAction::class)->execute($owner, [
+            'bot_token' => $new, 'manager_chat_id' => $slug === 'RB' ? '900' : '901', 'is_active' => true,
+        ]);
+    } catch (Illuminate\Validation\ValidationException $exception) {
+        guardStand($slug === 'RD' && isset($exception->errors()['bot_token']), 'unexpected rejection');
+    }
+    $current = $workspace->telegramIntegrations()->sole();
+    guardStand(count(Http::recorded()) === 2 && $current->bot_token === ($slug === 'RD' ? $old : $new), 'rotation');
+
+    return $current->config_version;
 }
 
 function snapshot(string $slug): array
@@ -121,6 +151,7 @@ try {
     $result = match ($argv[1]) {
         'migrate' => Artisan::call('migrate', ['--no-interaction' => true]),
         'push' => array_map('enqueue', array_slice($argv, 2)),
+        'rotate' => rotate($argv[2]),
         'state' => snapshot($argv[2]),
         'recover' => Artisan::call('telegram:recover-deliveries'),
         'duplicate', 'late', 'change' => managerProbe($argv[1], $argv[2]),

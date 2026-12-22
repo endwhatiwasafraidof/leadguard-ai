@@ -9,6 +9,12 @@ use Illuminate\Validation\Rule;
 
 final class SaveTelegramIntegrationRequest extends OwnerWorkspaceRequest
 {
+    /** @return array<string, string> */
+    public function messages(): array
+    {
+        return ['bot_token.*' => 'Вставьте токен целиком, без пробелов.'];
+    }
+
     protected function prepareForValidation(): void
     {
         $username = $this->input('bot_username');
