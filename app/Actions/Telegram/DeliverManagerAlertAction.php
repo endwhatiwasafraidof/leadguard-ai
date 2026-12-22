@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions\Telegram;
 
 use App\Models\Lead;
+use App\DTOs\ManagerSendResult;
 use App\Models\ManagerDelivery;
 use App\Models\ManagerDeliveryAttempt;
 use App\Models\TelegramIntegration;
@@ -54,18 +55,24 @@ final class DeliverManagerAlertAction
                 'available_at' => null, 'lease_expires_at' => now()->addSeconds(45), 'error_code' => null,
             ]);
 
-            return [$delivery, $attempt->id, $integration];
+            return [$delivery, $attempt->id];
         });
         if ($claim === null) {
             return;
         }
 
-        [$delivery, $attemptId, $integration] = $claim;
+        [$delivery, $attemptId] = $claim;
         // A worker can be suspended after commit and resume after the lease has expired.
-        if (! ManagerDelivery::withoutGlobalScope('workspace')->where('workspace_id', $workspaceId)
-            ->whereKey($deliveryId)->where('current_attempt_id', $attemptId)->where('status', 'sending')
-            ->where('lease_expires_at', '>', now())->exists()) {
-            $this->finish->execute($workspaceId, $deliveryId, $attemptId, null);
+        // Resolve the credential and lease together. A later rotation cannot cancel in-flight HTTP.
+        $integration = TelegramIntegration::withoutGlobalScope('workspace')->where('workspace_id', $workspaceId)
+            ->where('is_active', true)->whereKey($delivery->telegram_integration_id)
+            ->whereExists(ManagerDelivery::withoutGlobalScope('workspace')->where('workspace_id', $workspaceId)
+                ->whereKey($deliveryId)->where('current_attempt_id', $attemptId)->where('status', 'sending')
+                ->where('lease_expires_at', '>', now())->select('id'))
+            ->first();
+        if (! $integration) {
+            // No HTTP started. Finish still rejects stale IDs and expires overdue claims.
+            $this->finish->execute($workspaceId, $deliveryId, $attemptId, ManagerSendResult::unavailable());
 
             return;
         }

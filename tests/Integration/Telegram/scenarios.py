@@ -73,7 +73,9 @@ class Pipeline:
             assert receipt["telegram_chat_id"] == "900"
             assert len(state["attempts"]) == len(managers or [True])
         history, expected = [], []
-        endpoint = hashlib.sha256(f"https://api.telegram.org/botprobe-{slug}/sendMessage".encode()).hexdigest()
+        def endpoint(rotated):
+            suffix = "-new" if rotated else ""
+            return hashlib.sha256(f"https://api.telegram.org/bot123:probe-{slug}{suffix}/sendMessage".encode()).hexdigest()
         for index, spec in enumerate(specs):
             lead, = state["leads"]
             _, chat, message_id = spec.split(":")
@@ -106,9 +108,9 @@ class Pipeline:
         assert [e[5] for e in manager] == (managers if managers is not None else [True]), manager
         for i, event in enumerate(client):
             spec = specs[min(i, len(specs) - 1)]
-            assert event[1:5] == ["POST", endpoint, spec.split(":")[1], f"kb-{slug}|{spec}"], event
+            assert event[1:5] == ["POST", endpoint(slug == "RB"), spec.split(":")[1], f"kb-{slug}|{spec}"], event
         for event in manager:
-            assert event[1:4] == ["POST", endpoint, "900"], event
+            assert event[1:4] == ["POST", endpoint(slug in ("RB", "RC")), "900"], event
             assert "+12025550123" in event[4], event
             lines = event[4].splitlines()
             if "Скоринг: 91/100" not in lines or f"Резюме: {specs[0]}" not in lines:
@@ -254,11 +256,32 @@ class Pipeline:
                 self.call("late", slug)
                 assert self.call("state", slug)["attempts"] == [attempt]
 
+    def rotations(self):
+        for slug in ("RB", "RD", "RC", "RA"):
+            spec = slug + ":7:1"
+            job, = self.call("push", spec)
+            if slug in ("RB", "RD"):
+                assert self.call("rotate", slug) == int(slug == "RB")
+                events = self.once(job) + self.manager(slug)
+            else:
+                events = self.once(job)
+                before = self.call("state", slug)
+                alert, = before["ready"]
+                phase = "pause-claim" if slug == "RC" else "pause-accepted"
+                with self.worker(phase) as sending:
+                    assert self.call("rotate", slug) == 1
+                    assert self.once(self.call("duplicate", slug)) == []
+                    sending[1].with_suffix(".resume").touch()
+                    events += self.finish(sending, alert)
+                assert self.call("state", slug)["messages"] == before["messages"]
+            self.verify(slug, [spec], events)
+
     def run(self):
         wrong = {**self.options, "env": {**self.options["env"], "LG_REDIS_PID": "-1"}}
         refused = subprocess.run([*self.command, "migrate"], capture_output=True, timeout=30, **wrong)
         assert refused.returncode == 78 and b"Redis identity" in refused.stderr, refused.stderr
         assert self.call("migrate") == 0
+        self.rotations()
 
         a, b = self.call("push", "AS:7:1", "AS:7:1")
         self.verify("AS", ["AS:7:1"], self.once(a) + self.once(b) + self.manager("AS"))

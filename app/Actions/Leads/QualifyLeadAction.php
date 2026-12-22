@@ -33,6 +33,12 @@ final class QualifyLeadAction
         $outgoing = DB::transaction(function () use ($integration, $sender, $incomingText, $telegramMessageId, $simulate): ?Message {
             // One lock order for quota accounting, first-contact creation and repeated updates.
             Workspace::whereKey($integration->workspace_id)->lockForUpdate()->firstOrFail();
+            // New cards use the destination effective when analysis starts.
+            $integration = TelegramIntegration::withoutGlobalScope('workspace')
+                ->where('workspace_id', $integration->workspace_id)->where('is_active', true)->find($integration->id);
+            if (! $integration) {
+                return null;
+            }
             $lead = Lead::withoutGlobalScope('workspace')->where('workspace_id', $integration->workspace_id)
                 ->where('external_chat_id', $sender['external_chat_id'])->lockForUpdate()->first();
             if ($lead !== null) {
@@ -120,7 +126,10 @@ final class QualifyLeadAction
             $lead = Lead::withoutGlobalScope('workspace')->where('workspace_id', $integration->workspace_id)->findOrFail($message->lead_id);
             $metadata = $message->ai_metadata ?? [];
             if (! ($metadata['delivered'] ?? false)) {
-                if (! $this->telegram->sendMessage($integration->bot_token, $lead->external_chat_id, $message->content)) {
+                // A rotation may have committed between analysis and this workspace lock.
+                $current = TelegramIntegration::withoutGlobalScope('workspace')
+                    ->where('workspace_id', $integration->workspace_id)->where('is_active', true)->find($integration->id);
+                if (! $current || ! $this->telegram->sendMessage($current->bot_token, $lead->external_chat_id, $message->content)) {
                     return false;
                 }
                 $metadata['delivered'] = true;

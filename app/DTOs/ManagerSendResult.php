@@ -28,4 +28,9 @@ final readonly class ManagerSendResult
     {
         return new self('unknown', $code);
     }
+
+    public static function unavailable(): self
+    {
+        return new self('skipped', 'integration_unavailable');
+    }
 }

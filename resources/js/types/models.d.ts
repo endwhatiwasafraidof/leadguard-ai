@@ -87,6 +87,8 @@ export interface KnowledgeItem extends Timestamps {
 export interface TelegramIntegration extends Timestamps {
     id: number;
     workspace_id: number;
+    bot_id: number | null;
+    config_version: number;
     bot_username: string | null;
     manager_chat_id: string | null;
     is_active: boolean;
@@ -94,6 +96,7 @@ export interface TelegramIntegration extends Timestamps {
 }
 export interface TelegramSettings extends Pick<TelegramIntegration, 'bot_username' | 'manager_chat_id' | 'is_active' | 'last_webhook_at'> {
     has_token: boolean;
+    identity_verified: boolean;
     webhook_url: string;
 }
 export type DashboardTelegram = Pick<TelegramIntegration, 'bot_username'> & { active: boolean };

@@ -13,6 +13,32 @@ use Illuminate\Support\Facades\Log;
 
 final class TelegramBotService
 {
+    public function verifiedBotId(#[\SensitiveParameter] string $token): ?int
+    {
+        if (! preg_match('/\A[0-9]+:[A-Za-z0-9_-]+\z/', $token)) {
+            return null;
+        }
+
+        try {
+            $response = Http::connectTimeout(5)->timeout(10)->withoutRedirecting()
+                ->get('https://api.telegram.org/bot'.$token.'/getMe');
+            $body = $response->json();
+        } catch (ConnectionException|RequestException|TransferException) {
+            // Transport errors may contain the authenticated URL and response fragments.
+            return null;
+        }
+
+        $bot = $body['result'] ?? null;
+        $id = $bot['id'] ?? null;
+        if (! $response->ok() || ($body['ok'] ?? null) !== true || ($bot['is_bot'] ?? null) !== true
+            || ! is_int($id) || $id < 1 || $id > 4_503_599_627_370_495
+            || ! is_string($bot['first_name'] ?? null) || trim($bot['first_name']) === '') {
+            return null;
+        }
+
+        return $id;
+    }
+
     public function sendManagerCard(#[\SensitiveParameter] string $botToken, string $chatId, #[\SensitiveParameter] string $text): ManagerSendResult
     {
         try {

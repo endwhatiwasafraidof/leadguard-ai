@@ -176,6 +176,17 @@ test('manual handoff suppresses a pending send without inventing a receipt', fun
     Http::assertSentCount(1);
 });
 
+test('disabling an integration after claim skips HTTP without an ambiguous outcome', function (): void {
+    $delivery = ($this->prepare)();
+    Event::listen(TransactionCommitted::class, function (): void {
+        $this->integration->update(['is_active' => false]);
+    });
+    ($this->send)();
+    expect($delivery->fresh()->status)->toBe('skipped')
+        ->and(ManagerDeliveryAttempt::sole()->error_code)->toBe('integration_unavailable');
+    Http::assertSentCount(1);
+});
+
 test('a stale worker cannot start HTTP or confirm an expired attempt', function (): void {
     $delivery = ($this->prepare)();
     Event::listen(TransactionCommitted::class, function (): void {
